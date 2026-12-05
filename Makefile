@@ -10,8 +10,8 @@ ISO_ROOT := $(BUILD)/iso-root
 LIMINE := .tools/limine/install
 BOCHS ?= .tools/bochs-build/stable/bin/bochs
 CPPFLAGS := -Iinclude -Ifs -I.tools/limine/limine-protocol/include
-CFLAGS_COMMON := -std=gnu17 -ffreestanding -fno-stack-protector -fno-omit-frame-pointer -fno-pic -fno-pie -m64 -mno-red-zone -mcmodel=kernel -Wall -Wextra -Werror -O2 -g
-CXXFLAGS_COMMON := -std=gnu++20 -ffreestanding -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -fno-stack-protector -fno-omit-frame-pointer -fno-pic -fno-pie -m64 -mno-red-zone -mcmodel=kernel -Wall -Wextra -Werror -O2 -g
+CFLAGS_COMMON := -std=gnu17 -ffreestanding -fno-stack-protector -fno-omit-frame-pointer -fno-pic -fno-pie -m64 -mno-red-zone -mgeneral-regs-only -mcmodel=large -Wall -Wextra -Werror -O2 -g
+CXXFLAGS_COMMON := -std=gnu++20 -ffreestanding -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -fno-stack-protector -fno-omit-frame-pointer -fno-pic -fno-pie -m64 -mno-red-zone -mgeneral-regs-only -mcmodel=large -Wall -Wextra -Werror -O2 -g
 KERNEL_C := $(wildcard kernel/*.c arch/x86_64/*.c mm/*.c graphics/*.c drivers/*.c fs/*.c)
 KERNEL_CPP := desktop/main.cpp
 KERNEL_S := arch/x86_64/boot.S arch/x86_64/interrupts.S arch/x86_64/gdt.S graphics/font.S
@@ -36,10 +36,15 @@ $(BUILD)/desktopos.elf: $(OBJECTS) linker.ld
 $(BUILD)/desktopos.release.elf: $(BUILD)/desktopos.elf
 	$(OBJCOPY) --strip-debug $< $@
 
-$(BUILD)/desktopos.iso: $(BUILD)/desktopos.elf limine.conf
+$(BUILD)/initramfs.cpio: $(shell find initramfs -type f)
+	@mkdir -p $(BUILD)
+	cd initramfs && find . -print0 | LC_ALL=C sort -z | cpio --null -o --format=newc > ../$@
+
+$(BUILD)/desktopos.iso: $(BUILD)/desktopos.elf $(BUILD)/initramfs.cpio limine.conf
 	rm -rf $(ISO_ROOT)
 	mkdir -p $(ISO_ROOT)/boot/limine
 	cp $(BUILD)/desktopos.elf $(ISO_ROOT)/boot/desktopos.elf
+	cp $(BUILD)/initramfs.cpio $(ISO_ROOT)/boot/initramfs.cpio
 	cp limine.conf $(ISO_ROOT)/boot/limine.conf
 	cp $(LIMINE)/share/limine/limine-bios.sys $(LIMINE)/share/limine/limine-bios-cd.bin $(LIMINE)/share/limine/limine-uefi-cd.bin $(LIMINE)/share/limine/BOOTX64.EFI $(ISO_ROOT)/boot/limine/
 	xorriso -as mkisofs -R -r -J -b boot/limine/limine-bios-cd.bin -no-emul-boot -boot-load-size 4 -boot-info-table --efi-boot boot/limine/limine-uefi-cd.bin -efi-boot-part --efi-boot-image --protective-msdos-label $(ISO_ROOT) -o $@
@@ -70,6 +75,7 @@ analyze:
 	@set -e; for f in $(KERNEL_C); do $(CC) $(CPPFLAGS) $(CFLAGS_COMMON) -fanalyzer -fsyntax-only $$f; done
 check: format-check lint analyze test iso
 	python3 scripts/smoke.py
+	python3 scripts/input_smoke.py
 	BOCHS=$(BOCHS) python3 scripts/bochs_smoke.py
 precommit:
 	pre-commit run --all-files

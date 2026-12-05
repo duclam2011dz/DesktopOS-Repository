@@ -17,5 +17,6 @@ SECTIONS
     .bss : ALIGN(0x1000) { *(COMMON) *(.bss .bss.*) } :data
     . = ALIGN(0x1000);
     _kernel_end = .;
+    __heap_start = 0xffffc00000000000;
     /DISCARD/ : { *(.eh_frame*) *(.note*) *(.comment*) }
 }

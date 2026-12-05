@@ -9,7 +9,7 @@ typedef struct vfs_node {
     const void *data;
     struct vfs_node *parent, *children, *next;
 } vfs_node_t;
-void vfs_init(void);
+void vfs_init(const void *initramfs, size_t initramfs_size);
 const vfs_node_t *vfs_root(void);
 const vfs_node_t *vfs_lookup(const char *path);
 kstatus_t vfs_read(const vfs_node_t *node, uint64_t offset, void *buffer, size_t size,

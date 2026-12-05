@@ -1,5 +1,7 @@
 #include "../fs/vfs.h"
+#include <kernel/desktop.h>
 #include <kernel/graphics.h>
+#include <kernel/input.h>
 #include <kernel/log.h>
 #include <kernel/memory.h>
 #include <kernel/scheduler.h>
@@ -19,9 +21,10 @@ extern void pmm_init(void);
 extern void vmm_init(void);
 extern void heap_init(void);
 extern void timer_init(void);
+extern void input_init(void);
 extern void pci_init(void);
-extern void vfs_init(void);
 extern void desktop_init(void);
+extern volatile struct limine_module_request initramfs_request;
 void kernel_main(void) {
     log_init();
     log_write(LOG_INFO, "DesktopOS v0.1 booting");
@@ -37,8 +40,16 @@ void kernel_main(void) {
     ioapic_init();
     heap_init();
     timer_init();
+    input_init();
     pci_init();
-    vfs_init();
+    const void *initramfs = 0;
+    size_t initramfs_size = 0;
+    struct limine_module_response *modules = initramfs_request.response;
+    if (modules && modules->module_count && modules->modules[0]) {
+        initramfs = modules->modules[0]->address;
+        initramfs_size = modules->modules[0]->size;
+    }
+    vfs_init(initramfs, initramfs_size);
     if (!framebuffer_request.response || !framebuffer_request.response->framebuffer_count)
         panic("Limine framebuffer unavailable");
     struct limine_framebuffer *f = framebuffer_request.response->framebuffers[0];
@@ -47,7 +58,9 @@ void kernel_main(void) {
                   f->blue_mask_size, f->blue_mask_shift);
     desktop_init();
     scheduler_init();
-    log_write(LOG_INFO, "DesktopOS v0.1 initialized; interrupts enabled");
+    if (!thread_create(desktop_task, 0))
+        panic("failed to create desktop thread");
+    log_write(LOG_INFO, "DesktopOS v0.2 initialized; interrupts enabled");
     __asm__ volatile("sti");
     for (;;)
         __asm__ volatile("hlt");

@@ -62,6 +62,7 @@ DECL(44);
 DECL(45);
 DECL(46);
 DECL(47);
+DECL(48);
 static void (*const exceptions[32])(void) = {
     isr0,  isr1,  isr2,  isr3,  isr4,  isr5,  isr6,  isr7,  isr8,  isr9,  isr10,
     isr11, isr12, isr13, isr14, isr15, isr16, isr17, isr18, isr19, isr20, isr21,
@@ -82,7 +83,8 @@ void idt_init(void) {
     log_write(LOG_DEBUG, "exception IDT gates built");
     for (unsigned i = 0; i < 16; i++)
         set_gate(32 + i, irqs[i]);
-    log_write(LOG_DEBUG, "IRQ IDT gates built");
+    set_gate(48, isr48);
+    log_write(LOG_DEBUG, "IRQ and scheduler gates built");
     struct idt_ptr p = {sizeof(idt) - 1, (uint64_t)idt};
     __asm__ volatile("lidt %0" ::"m"(p));
     log_write(LOG_INFO, "IDT and CPU exception vectors initialized");

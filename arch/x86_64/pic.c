@@ -10,7 +10,16 @@ void pic_init(void) {
     outb(0xa1, 2);
     outb(0x21, 1);
     outb(0xa1, 1);
+    outb(0x21, 0xff);
+    outb(0xa1, 0xff);
+    log_write(LOG_INFO, "PIC remapped and initially masked");
+}
+void pic_use_fallback(void) {
+    outb(0x21, 0xf8); /* PIT, keyboard, and cascade */
+    outb(0xa1, 0xef); /* PS/2 mouse on IRQ12 */
+    log_write(LOG_WARN, "Using PIC fallback for PIT and PS/2 input IRQs");
+}
+void pic_enable_timer_shadow(void) {
     outb(0x21, 0xfe);
     outb(0xa1, 0xff);
-    log_write(LOG_INFO, "PIC remapped and masked; PIT routed by I/O APIC");
 }

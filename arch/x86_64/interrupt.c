@@ -1,4 +1,5 @@
 #include <kernel/graphics.h>
+#include <kernel/input.h>
 #include <kernel/log.h>
 #include <kernel/scheduler.h>
 #include <kernel/symbols.h>
@@ -25,6 +26,7 @@ void pic_eoi(uint8_t irq) {
 void pit_tick(void);
 void lapic_eoi(void);
 void *scheduler_switch_frame(void *);
+bool ioapic_active(void);
 void *interrupt_dispatch(struct interrupt_frame *f) {
     if (f->vector < 32) {
         klogf(LOG_FATAL, "exception vector=%u error=%x RIP=%p <%s> CS=%x flags=%x",
@@ -33,18 +35,29 @@ void *interrupt_dispatch(struct interrupt_frame *f) {
         graphics_emergency_text("DesktopOS: CPU exception", 0xff0000);
         panic("CPU exception");
     }
+    if (f->vector == 48)
+        return scheduler_switch_frame(f);
     if (f->vector == 32) {
         pit_tick();
         scheduler_tick();
-        lapic_eoi();
-        pic_eoi(0);
+        if (ioapic_active()) {
+            lapic_eoi();
+            pic_eoi(0);
+        } else {
+            pic_eoi(0);
+        }
         return scheduler_switch_frame(f);
     }
     if (f->vector >= 32 && f->vector < 48) {
         uint8_t irq = f->vector - 32;
+        if (irq == 1 || irq == 12)
+            input_irq(irq);
         if (irq == 7 || irq == 15)
             (void)pic_get_isr();
-        pic_eoi(irq);
+        if (ioapic_active())
+            lapic_eoi();
+        else
+            pic_eoi(irq);
         return f;
     }
     return f;

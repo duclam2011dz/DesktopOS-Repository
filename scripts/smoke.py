@@ -28,8 +28,10 @@ def boot(extra: list[str], marker: bytes) -> None:
 
 if __name__ == "__main__":
     boot([], b"idle kernel thread started")
+    print("QEMU BIOS boot smoke passed")
     firmware = Path("/usr/share/OVMF/OVMF_CODE.fd")
     if firmware.exists():
         boot(["-bios", str(firmware)], b"idle kernel thread started")
+        print("QEMU UEFI boot smoke passed")
     else:
         print("SKIP UEFI smoke: OVMF not installed")

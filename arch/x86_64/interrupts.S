@@ -67,6 +67,7 @@ ISR_NOERR 44
 ISR_NOERR 45
 ISR_NOERR 46
 ISR_NOERR 47
+ISR_NOERR 48
 .global isr_common
 isr_common:
     cld
@@ -86,6 +87,7 @@ isr_common:
     pushq %r14
     pushq %r15
     movq %rsp, %rdi
+    andq $-16, %rsp
     call interrupt_dispatch
     movq %rax, %rsp
     popq %r15
