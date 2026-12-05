@@ -1,0 +1,5 @@
+add_executable(host_tests test_utils.c ../kernel/string.c ../kernel/util.c ../mm/heap.c ../fs/vfs.c ../third_party/Unity/src/unity.c)
+target_include_directories(host_tests PRIVATE ../include ../fs ../third_party/Unity/src)
+target_compile_options(host_tests PRIVATE -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer)
+target_link_options(host_tests PRIVATE -fsanitize=address,undefined)
+add_test(NAME desktopos_host_tests COMMAND host_tests)
