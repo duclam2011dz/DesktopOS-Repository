@@ -2,7 +2,7 @@
 
 ## v0.3.0 — release candidate validation
 
-Status: implementation and local release checks completed. CI run `47626808104` (`0bf1edb`) found Limine's v12.11.3 tag omits generated `configure`; run `47628458739` (`14f445d`) confirmed bootstrap worked, then found `ld.lld` missing. The workflow now installs Autoconf/Automake and `lld`, bootstraps Limine in both quality and scheduled Bochs jobs. A fresh-tag bootstrap and Limine configure/build/install were reproduced locally, followed by a passing full `make check` against that install. The corrected workflow still needs a green run on `main` before tagging. No v0.3.0 tag or public release exists.
+Status: implementation and local release checks completed. CI run `47626808104` (`0bf1edb`) found Limine's v12.11.3 tag omits generated `configure`; run `47628458739` (`14f445d`) confirmed bootstrap worked, then found `ld.lld` missing; run `47629530559` (`b98dd03`) found `llvm-objcopy` missing after `ld.lld` was available. The workflow now installs Autoconf/Automake, LLVM linker and binary tools, and mtools, then bootstraps Limine in both quality and scheduled Bochs jobs. A fresh-tag bootstrap and Limine configure/build/install were reproduced locally, followed by a passing full `make check` against that install. The corrected workflow still needs a green run on `main` before tagging. No v0.3.0 tag or public release exists.
 
 ### Build and run
 
@@ -29,7 +29,7 @@ Command: `make check` (full local gate, including Bochs; `SKIP_BOCHS` unset).
 - QEMU APIC and PIC fallback PS/2 input smoke: passed. Covers native Set 2 keyboard text `aBCd`, keyboard/mouse IRQ delivery, pointer movement, and window context-menu dispatch.
 - QEMU TCG graphics test: latest rerun rendered 32 1024x768 composition+blur frames in 745.7 ms total (about 23.3 ms/frame), below the 100 ms/frame gate; an earlier run took 737.8 ms.
 - Bochs debugger/emulator boot smoke: passed.
-- Limine CI setup diagnosis and reruns: run `47626808104` failed with `./configure: No such file or directory`; run `47628458739` verified `./bootstrap` then failed because the runner lacked `ld.lld`. On a clean local checkout, bootstrap and configure/build/install succeeded (local LLVM provides `ld.lld`); the subsequent full `make check` passed host tests, assets, BIOS/UEFI, APIC/PIC input, GUI performance, and Bochs. The workflow now installs `lld`; these local checks do not replace the pending GitHub Actions run for the new `main` commit.
+- Limine CI setup diagnosis and reruns: run `47626808104` failed with `./configure: No such file or directory`; run `47628458739` verified `./bootstrap` then failed because the runner lacked `ld.lld`; run `47629530559` found LLVM's object-copy utility missing. On a clean local checkout, bootstrap and configure/build/install succeeded; the subsequent full `make check` passed host tests, assets, BIOS/UEFI, APIC/PIC input, GUI performance, and Bochs. The workflow now explicitly installs `lld`, `llvm`, and `mtools`; these local checks do not replace the pending GitHub Actions run for the new `main` commit.
 
 ### Implementation summary
 

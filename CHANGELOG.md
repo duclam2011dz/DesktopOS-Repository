@@ -10,7 +10,7 @@
 - Add the Aero-inspired shell with generated wallpaper, blurred glass taskbar, start menu, desktop/window context menus, icons, pointer, focus/Z-order, up to 16 window slots, dragging, resizing, close, minimize/maximize/restore, and built-in Explorer, Terminal, Settings, About, and System Information apps.
 - Settings cycles UTC, America/New_York, Europe/London, Asia/Ho_Chi_Minh, and Asia/Tokyo, and switches between working Aero and Classic themes for the current boot.
 - Add TCG software-composition and blur timing coverage, input APIC/PIC integration, host sanitizer tests, asset/tzdata validation, and GitHub Actions CI with gated ISO/SHA256 release publishing and weekly Bochs testing.
-- Bootstrap Limine's generated Autotools files and install its required LLVM linker in both CI jobs so fresh checkouts of v12.11.3 configure reproducibly.
+- Bootstrap Limine's generated Autotools files and install required LLVM linker/binary tools and mtools in both CI jobs so fresh checkouts of v12.11.3 configure reproducibly.
 - Add `REPORT.md` with verifiable v0.1/v0.2 history and v0.3 build/test/debug evidence.
 
 ## v0.2 — interactive desktop and reliability
