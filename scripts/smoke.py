@@ -27,11 +27,11 @@ def boot(extra: list[str], marker: bytes) -> None:
             except subprocess.TimeoutExpired: proc.kill()
 
 if __name__ == "__main__":
-    boot([], b"idle kernel thread started")
+    boot([], b"DESKTOP_FIRST_FRAME_PRESENTED")
     print("QEMU BIOS boot smoke passed")
     firmware = Path("/usr/share/OVMF/OVMF_CODE.fd")
     if firmware.exists():
-        boot(["-bios", str(firmware)], b"idle kernel thread started")
+        boot(["-bios", str(firmware)], b"DESKTOP_FIRST_FRAME_PRESENTED")
         print("QEMU UEFI boot smoke passed")
     else:
         print("SKIP UEFI smoke: OVMF not installed")

@@ -2,7 +2,7 @@
 
 ## v0.3.0 — release candidate validation
 
-Status: implementation and local release checks completed. CI run `47626808104` (`0bf1edb`) found Limine's v12.11.3 tag omits generated `configure`; run `47628458739` (`14f445d`) confirmed bootstrap worked, then found `ld.lld` missing; run `47629530559` (`b98dd03`) found `llvm-objcopy` missing after `ld.lld` was available. The workflow now installs Autoconf/Automake, LLVM linker and binary tools, and mtools, then bootstraps Limine in both quality and scheduled Bochs jobs. A fresh-tag bootstrap and Limine configure/build/install were reproduced locally, followed by a passing full `make check` against that install. The corrected workflow still needs a green run on `main` before tagging. No v0.3.0 tag or public release exists.
+Status: implementation complete locally; release remains gated on a green GitHub Actions run for the final `main` commit. CI run `47626808104` (`0bf1edb`) found Limine's v12.11.3 tag omits generated `configure`; run `47628458739` (`14f445d`) confirmed bootstrap worked, then found `ld.lld` missing; run `47629530559` (`b98dd03`) found `llvm-objcopy` missing after `ld.lld` was available. Run `47630600808` (`b50aace`) reached `make check` but the Ubuntu clang-format-18 default disagreed with local clang-format-14. The workflow and Makefile now pin clang-format-14. No v0.3.0 tag or public release exists.
 
 ### Build and run
 
@@ -10,31 +10,41 @@ Status: implementation and local release checks completed. CI run `47626808104` 
 - The CI cross-toolchain recipe was also run locally: GNU Binutils 2.40 and GCC 12.2.0 archives passed their pinned SHA-512 checks, the bare-metal compiler and `libgcc` built, and `make clean all` produced the ISO with that compiler first in `PATH`.
 - Build: `make iso` creates `build/desktopos.iso`; `make release-iso` creates `build/DesktopOS-v0.3.0.iso` and `build/SHA256SUMS`.
 - Boot: Limine hybrid ISO with BIOS and UEFI entries; run with `make run` or `make run-uefi`.
-- AssetForge: public MIT submodule `duclam2011dz/AssetForge-Repository`, pinned to `6063e3cfb5432bf07f9af46e0dcb0f01adc22c82`; fixed seed `0xD05`. Generated PNG/RGBA/PSF2 outputs and manifest are validated before initramfs staging.
+- AssetForge: public MIT submodule `duclam2011dz/AssetForge-Repository`, pinned to `3cb260ebc3fbc93cc50e7857de47711e0c4e286f`; fixed seed `0xD05`. Generated PNG/RGBA/PSF2 outputs and manifest are validated before initramfs staging.
 - Timezone data: IANA tzdata `2026f`, vendored archive checksum verified by `scripts/prepare_tzdata.py`; source attribution/license notice is retained.
 
 ### Local validation evidence
 
-Command: `make check` (full local gate, including Bochs; `SKIP_BOCHS` unset).
+Command: `make check` (full local gate, including Bochs; `SKIP_BOCHS` unset). For fresh v0.3.0 UI fixes, the focused QEMU visual gate is also run during iteration and saves the following screenshots.
+
+- [Booted desktop](artifacts/screenshots/v0.3.0-01-first-desktop-frame.png)
+- [Window drag and cleared old shadow footprint](artifacts/screenshots/v0.3.0-02-window-drag-and-wallpaper-restore.png)
+- [Second window position](artifacts/screenshots/v0.3.0-03-window-drag-second-position.png)
+- [Terminal keyboard input](artifacts/screenshots/v0.3.0-04-terminal-keyboard-input.png)
+- [Desktop context menu](artifacts/screenshots/v0.3.0-05-mouse-context-menu.png)
+- [Start menu](artifacts/screenshots/v0.3.0-06-start-menu.png)
 
 - Version consistency and clang-format: passed.
 - cppcheck: passed.
 - clang-tidy: completed with three generic `memcpy` security warnings in `fs/vfs.c` (path component copy is bounded by `PATH_MAX_BYTES`/`NAME_MAX_BYTES`; node-name copy uses validated component length and allocates `length + 1`; file read is clamped to remaining file size). These are the kernel's freestanding `memcpy`, not hosted libc calls.
 - GCC `-fanalyzer`: passed.
 - Host C tests built with ASan/UBSan and CTest: passed (1/1 test target).
-- AssetForge Python tests: passed (2 tests); project release asset/tzdata Python tests: passed (2 tests).
+- AssetForge Python tests: passed (3 tests, including deterministic four-pane wallpaper checks); project release asset/tzdata Python tests: passed (2 tests).
 - Deterministic generated assets, manifest hashes, and tzdata staging checks: passed.
 - Limine ISO build and BIOS smoke: passed.
 - QEMU UEFI smoke with OVMF: passed.
 - QEMU APIC and PIC fallback PS/2 input smoke: passed. Covers native Set 2 keyboard text `aBCd`, keyboard/mouse IRQ delivery, pointer movement, and window context-menu dispatch.
-- QEMU TCG graphics test: latest rerun rendered 32 1024x768 composition+blur frames in 745.7 ms total (about 23.3 ms/frame), below the 100 ms/frame gate; an earlier run took 737.8 ms.
+- QEMU `scripts/desktop_visual.py`: passed at 1024x768. Captured the first desktop; dragged Welcome to two different positions; verified six pixels around each old shadow/body footprint against the generated wallpaper; checked the taskbar remained painted; typed `help`; opened the desktop context menu; and opened the Start menu. Six PNG captures are retained above.
+- QEMU TCG graphics test: the first post-visual-fix full check exceeded the 100 ms/frame gate (117 ms/frame); three focused repeats confirmed a redraw/blur cost regression. Taskbar Gaussian blur is now cached until the underlying desktop changes, and the performance exercise no longer forces unrelated windows to redraw on every frame. Three reruns measured 275.9–282.9 ms total for 32 1024x768 frames (8.6–8.8 ms/frame), below the 100 ms/frame gate.
 - Bochs debugger/emulator boot smoke: passed.
-- Limine CI setup diagnosis and reruns: run `47626808104` failed with `./configure: No such file or directory`; run `47628458739` verified `./bootstrap` then failed because the runner lacked `ld.lld`; run `47629530559` found LLVM's object-copy utility missing. On a clean local checkout, bootstrap and configure/build/install succeeded; the subsequent full `make check` passed host tests, assets, BIOS/UEFI, APIC/PIC input, GUI performance, and Bochs. The workflow now explicitly installs `lld`, `llvm`, and `mtools`; these local checks do not replace the pending GitHub Actions run for the new `main` commit.
+- Final local command `PATH="$PWD/.tools/cross/install/bin:$PATH" make check`: passed end-to-end, including formatting, cppcheck, clang-tidy (three previously documented generic `memcpy` advisories), GCC `-fanalyzer`, ASan/UBSan host tests, both Python suites, deterministic asset/tzdata checks, ISO creation, QEMU BIOS/UEFI boot, APIC/PIC input, six screenshot captures with two drag positions, TCG GUI performance (289.2 ms total for 32 frames), and Bochs debugger boot.
+- CI setup diagnosis and reruns: the first three runs found Limine generated-build and LLVM prerequisites, all fixed by explicitly installing Autotools, `lld`, `llvm`, and `mtools`. Run `47630600808` exposed clang-format version drift (CI 18 vs local 14); Makefile and CI now pin clang-format-14. Locally, a clean Limine checkout bootstrapped and built, and the prior full `make check` passed. The corrected source/workflow still needs a green GitHub Actions run.
 
 ### Implementation summary
 
 - Keyboard uses native Set 2 with bounded ACK/RESEND, independent Shift state, Caps Lock/LED updates, keycode/ASCII separation, and decoder tests.
 - Graphics surface engine includes RGBA blending, clipping, rounded rectangles, gradient, shadows, Gaussian blur, and damage tracking.
+- Framebuffer startup now forces a complete first present and initializes the alpha-composited wallpaper backing surface. Window damage includes the full shadow bounds; screenshot assertions verify the old desktop pixels after dragging.
 - Shell includes a static app registry, multi-window focus/Z-order, dragging/resizing, minimize/maximize/restore, close controls, context menus, taskbar/start menu, RTC clock and timezone selection, and five kernel-native apps.
 - CI workflow checks pull requests, main pushes, and version tags; scheduled Bochs validation is configured. Tag CI builds the ISO/checksum and publishes a GitHub Release only after quality checks pass.
 
@@ -42,7 +52,7 @@ Command: `make check` (full local gate, including Bochs; `SKIP_BOCHS` unset).
 
 - Local passing checks do not substitute for GitHub Actions. Release status remains pending until CI passes on the exact release source.
 - The software shell remains single-core and kernel-native; there are no user processes, writable storage, or persistent settings.
-- The input integration test exercises PS/2 delivery and menu dispatch; it does not exhaustively automate every drag/resize/widget path.
+- QEMU automation verifies one real window drag and screenshot, plus keyboard, context menu, and Start menu interaction. It does not yet exhaustively automate every resize/widget path.
 
 ## Historical verification record
 

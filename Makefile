@@ -10,6 +10,7 @@ ISO_ROOT := $(BUILD)/iso-root
 VERSION_HEADER := $(BUILD)/generated/version.h
 VERSION_NUMBER := $(shell tr -d '\\n' < VERSION)
 PYTHON := $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
+CLANG_FORMAT ?= clang-format-14
 ASSETFORGE_OUT := $(BUILD)/assetforge-assets
 ASSET_STAGE := $(BUILD)/asset-stage
 ASSET_STAMP := $(BUILD)/asset-stage.stamp
@@ -109,7 +110,7 @@ test:
 	PYTHONPATH=third_party/AssetForge $(PYTHON) -m unittest discover -s third_party/AssetForge/tests -v
 	$(PYTHON) -m unittest discover -s tests/python -v
 format-check:
-	@find kernel arch mm graphics drivers fs desktop include tests -type f \( -name '*.c' -o -name '*.h' -o -name '*.cpp' \) -print0 | xargs -0 clang-format --dry-run --Werror
+	@find kernel arch mm graphics drivers fs desktop include tests -type f \( -name '*.c' -o -name '*.h' -o -name '*.cpp' \) -print0 | xargs -0 $(CLANG_FORMAT) --dry-run --Werror
 lint:
 	cppcheck --enable=warning,performance,portability --error-exitcode=1 --inline-suppr -I include kernel arch mm graphics drivers fs desktop include
 	clang-tidy kernel/string.c fs/vfs.c -- -std=gnu17 -Iinclude -Ifs
@@ -119,6 +120,7 @@ analyze:
 check: version-check format-check lint analyze test assets iso
 	$(PYTHON) scripts/smoke.py
 	$(PYTHON) scripts/input_smoke.py
+	$(PYTHON) scripts/desktop_visual.py
 	$(PYTHON) scripts/gui_perf.py
 	@if [ "$(SKIP_BOCHS)" != "1" ]; then BOCHS=$(BOCHS) $(PYTHON) scripts/bochs_smoke.py; fi
 precommit:

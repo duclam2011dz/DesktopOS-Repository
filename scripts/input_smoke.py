@@ -49,7 +49,7 @@ def exercise_input(cpu_args: list[str]) -> None:
         ]
         proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            wait_for_log(log, b"DesktopOS v0.3.0 desktop shell started", proc, 15)
+            wait_for_log(log, b"DESKTOP_FIRST_FRAME_PRESENTED", proc, 20)
             deadline = time.monotonic() + 5
             while not qmp.exists() and time.monotonic() < deadline:
                 time.sleep(0.05)

@@ -8,9 +8,11 @@
 - Add the public MIT AssetForge submodule pinned to commit `6063e3cfb5432bf07f9af46e0dcb0f01adc22c82`; generate reproducible wallpaper, app icons, cursor, UI artwork, three PSF2 fonts, manifest, and SHA256 validation.
 - Add UTC RTC support and package IANA tzdata `2026f`; TZif transitions and POSIX DST rules drive the taskbar clock and temporary Settings timezone selection.
 - Add the Aero-inspired shell with generated wallpaper, blurred glass taskbar, start menu, desktop/window context menus, icons, pointer, focus/Z-order, up to 16 window slots, dragging, resizing, close, minimize/maximize/restore, and built-in Explorer, Terminal, Settings, About, and System Information apps.
+- Present the complete framebuffer on the first desktop frame, initialize wallpaper alpha-compositing storage, and restore full window shadows when a window moves. Validate boot, drag, keyboard, desktop context menu, and Start menu screenshots in QEMU.
+- Refresh the public AssetForge generator with a four-pane glass-orb wallpaper, a visible two-column Start menu, Aero window highlights, and a true windowed welcome view at startup. Keep icon captions legible at screen edges and use transparent text on desktop surfaces.
 - Settings cycles UTC, America/New_York, Europe/London, Asia/Ho_Chi_Minh, and Asia/Tokyo, and switches between working Aero and Classic themes for the current boot.
 - Add TCG software-composition and blur timing coverage, input APIC/PIC integration, host sanitizer tests, asset/tzdata validation, and GitHub Actions CI with gated ISO/SHA256 release publishing and weekly Bochs testing.
-- Bootstrap Limine's generated Autotools files and install required LLVM linker/binary tools and mtools in both CI jobs so fresh checkouts of v12.11.3 configure reproducibly.
+- Bootstrap Limine's generated Autotools files and install required LLVM linker/binary tools and mtools in both CI jobs so fresh checkouts of v12.11.3 configure reproducibly; pin clang-format-14 for consistent CI/local formatting.
 - Add `REPORT.md` with verifiable v0.1/v0.2 history and v0.3 build/test/debug evidence.
 
 ## v0.2 — interactive desktop and reliability

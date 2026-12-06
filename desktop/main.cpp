@@ -14,6 +14,7 @@ extern "C" {
 
 namespace {
 constexpr int taskbar_h = 52, title_h = 34, max_windows = 16;
+constexpr int start_x = 12, start_w = 360, start_h = 318, start_gap = 8;
 constexpr uint32_t max_surface_width = 1920, max_surface_height = 1080;
 constexpr uint32_t blur_width = 960, blur_height = 32;
 constexpr uint32_t ink = 0x14263d, white = 0xf7fbff, glass = 0xb8d5ed;
@@ -48,10 +49,11 @@ struct Desktop {
     char command[96], output[8][96];
     size_t command_len;
     uint64_t last_clock;
-    char clock_text[24];
+    char clock_text[24], date_text[16];
     uint32_t perf_frames;
     uint64_t perf_cycles;
     bool perf_enabled;
+    bool taskbar_blur_valid;
     bool initial_scene, redraw_windows;
     graphics_rect_t previous_windows[max_windows];
     int previous_window_count;
@@ -111,6 +113,10 @@ uint32_t average_four(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
     return value;
 }
 void blur_taskbar(graphics_surface_t *canvas, int width, int y) {
+    // The translucent background is stable between explicit desktop changes.
+    // Keep the Gaussian result cached; taskbar foreground is repainted each frame.
+    if (state.taskbar_blur_valid)
+        return;
     uint32_t low_width = (uint32_t)(width + 1) / 2;
     uint32_t low_height = (taskbar_h + 1) / 2;
     if (low_width > blur_width || low_height > blur_height ||
@@ -143,8 +149,9 @@ void blur_taskbar(graphics_surface_t *canvas, int width, int y) {
             row0[x0] = row0[x1] = row1[x0] = row1[x1] = color;
         }
     graphics_invalidate({0, y, width, taskbar_h});
+    state.taskbar_blur_valid = true;
 }
-void text(int x, int y, const char *s, uint32_t fg = ink) { draw_string(x, y, s, fg, 0xf3f7fb); }
+void text(int x, int y, const char *s, uint32_t fg = ink) { draw_string_transparent(x, y, s, fg); }
 void copy_text(char *dst, size_t cap, const char *src) {
     size_t n = strlen(src);
     if (n >= cap)
@@ -273,7 +280,13 @@ void draw_icon(App app, int x, int y) {
         graphics_draw_texture(&state.icons[app], {x, y, 48, 48});
     else
         draw_rect(x, y, 48, 48, 0x368dd2);
-    draw_string(x - 12, y + 52, registry[app].name, white, 0x174370);
+    int label_width = (int)strlen(registry[app].name) * 8 + 12;
+    int label_x = x + 24 - label_width / 2;
+    if (label_x < 2)
+        label_x = 2;
+    graphics_surface_t *canvas = graphics_framebuffer_surface();
+    graphics_surface_fill_rounded(canvas, {label_x, y + 51, label_width, 19}, 5, 0x092c4eaa);
+    draw_string_transparent(label_x + 6, y + 53, registry[app].name, white);
 }
 void draw_explorer(Window &w) {
     const vfs_node_t *dir = vfs_lookup("/usr/share/desktopos/assets");
@@ -281,9 +294,9 @@ void draw_explorer(Window &w) {
     int y = w.y + title_h + 44;
     if (dir && dir->children)
         for (const vfs_node_t *n = dir->children; n && y < w.y + w.h - 16; n = n->next, y += 20) {
-            draw_string(w.x + 20, y, n->name, ink, 0xf3f7fb);
+            draw_string_transparent(w.x + 20, y, n->name, ink);
             if (n->type == VFS_DIRECTORY)
-                draw_string(w.x + 8, y, "[D]", 0x287ecb, 0xf3f7fb);
+                draw_string_transparent(w.x + 8, y, "[D]", 0x287ecb);
         }
     else
         text(w.x + 20, y, "No entries available");
@@ -293,11 +306,11 @@ void draw_terminal(Window &w) {
     int y = w.y + title_h + 22;
     for (unsigned i = 0; i < 8; i++)
         if (state.output[i][0]) {
-            draw_string(w.x + 18, y, state.output[i], 0xb8f2c2, 0x101923);
+            draw_string_transparent(w.x + 18, y, state.output[i], 0xb8f2c2);
             y += 18;
         }
-    draw_string(w.x + 18, w.y + w.h - 30, "> ", white, 0x101923);
-    draw_string(w.x + 34, w.y + w.h - 30, state.command, white, 0x101923);
+    draw_string_transparent(w.x + 18, w.y + w.h - 30, "> ", white);
+    draw_string_transparent(w.x + 34, w.y + w.h - 30, state.command, white);
 }
 void draw_app_body(Window &w) {
     switch (w.app) {
@@ -337,35 +350,70 @@ void draw_app_body(Window &w) {
     }
 }
 void draw_window(Window &w, int index) {
-    draw_rect(w.x + 4, w.y + 5, w.w, w.h, 0x243249);
-    draw_rect(w.x, w.y, w.w, w.h, 0xeaf0f6);
-    draw_rect(w.x, w.y, w.w, title_h,
-              state.classic_theme ? (state.focused == index ? 0x334e65 : 0x687987)
-                                  : (state.focused == index ? 0x245c91 : 0x60758a));
+    graphics_surface_t *canvas = graphics_framebuffer_surface();
+    graphics_surface_fill_rounded(canvas, {w.x - 7, w.y - 5, w.w + 14, w.h + 16}, 12, 0x020a1648);
+    graphics_surface_fill_rounded(canvas, {w.x - 2, w.y - 2, w.w + 4, w.h + 4}, 8,
+                                  state.focused == index ? 0xe4f2ffff : 0xa8c2d7ff);
+    draw_rect(w.x, w.y, w.w, w.h, 0xeaf1f8);
+    if (state.classic_theme)
+        draw_rect(w.x, w.y, w.w, title_h, state.focused == index ? 0x334e65 : 0x687987);
+    else
+        graphics_surface_gradient(canvas, {w.x + 2, w.y + 2, w.w - 4, title_h - 2},
+                                  state.focused == index ? 0xa9d8f8ee : 0x93b5d0e8,
+                                  state.focused == index ? 0x3a78a9f4 : 0x577b9dc8);
+    if (state.icons[w.app].pixels)
+        graphics_draw_texture(&state.icons[w.app], {w.x + 7, w.y + 5, 24, 24});
     const AppInfo &a = registry[w.app];
-    text(w.x + 12, w.y + 10, a.name, white);
-    draw_rect(w.x + w.w - 54, w.y + 7, 19, 19, 0x809ab2);
-    draw_rect(w.x + w.w - 49, w.y + 12, 9, 9, 0xf3f7fb);
-    draw_rect(w.x + w.w - 27, w.y + 7, 19, 19, 0xd8545c);
-    draw_line(w.x + w.w - 23, w.y + 11, w.x + w.w - 13, w.y + 21, white);
-    draw_line(w.x + w.w - 13, w.y + 11, w.x + w.w - 23, w.y + 21, white);
+    draw_string_transparent(w.x + 36, w.y + 10, a.name, ink);
+    graphics_surface_fill_rounded(canvas, {w.x + w.w - 83, w.y + 5, 27, 22}, 4,
+                                  state.focused == index ? 0x346b94b8 : 0x60768a99);
+    graphics_surface_fill_rounded(canvas, {w.x + w.w - 56, w.y + 5, 27, 22}, 3,
+                                  state.focused == index ? 0x3985b2cc : 0x60768a99);
+    graphics_surface_fill_rounded(canvas, {w.x + w.w - 29, w.y + 5, 27, 22}, 4,
+                                  state.focused == index ? 0xc53543e8 : 0x9a3b47d8);
+    draw_line(w.x + w.w - 74, w.y + 16, w.x + w.w - 65, w.y + 16, white);
+    draw_rect(w.x + w.w - 47, w.y + 11, 9, 8, 0xf3f7fb);
+    draw_rect(w.x + w.w - 46, w.y + 12, 7, 6, 0x567b9d);
+    draw_line(w.x + w.w - 21, w.y + 10, w.x + w.w - 11, w.y + 20, white);
+    draw_line(w.x + w.w - 11, w.y + 10, w.x + w.w - 21, w.y + 20, white);
     draw_app_body(w);
-    draw_rect(w.x + w.w - 12, w.y + w.h - 12, 12, 12, 0x7893aa);
+    draw_rect(w.x, w.y + title_h, 1, w.h - title_h, 0xb6c8d8);
+    draw_rect(w.x + w.w - 1, w.y + title_h, 1, w.h - title_h, 0xb6c8d8);
+    draw_rect(w.x, w.y + w.h - 1, w.w, 1, 0x8da6bb);
+    draw_line(w.x + w.w - 13, w.y + w.h - 5, w.x + w.w - 5, w.y + w.h - 13, 0x58738d);
 }
 void draw_clock() {
     kernel_datetime_t dt{};
     if (!clock_read_local(&dt)) {
         copy_text(state.clock_text, sizeof(state.clock_text), "--:--");
+        copy_text(state.date_text, sizeof(state.date_text), "--/--/----");
         return;
     }
-    ksnprintf(state.clock_text, sizeof(state.clock_text), "%02d:%02d", dt.hour, dt.minute);
+    state.clock_text[0] = (char)('0' + dt.hour / 10);
+    state.clock_text[1] = (char)('0' + dt.hour % 10);
+    state.clock_text[2] = ':';
+    state.clock_text[3] = (char)('0' + dt.minute / 10);
+    state.clock_text[4] = (char)('0' + dt.minute % 10);
+    state.clock_text[5] = 0;
+    state.date_text[0] = (char)('0' + dt.month / 10);
+    state.date_text[1] = (char)('0' + dt.month % 10);
+    state.date_text[2] = '/';
+    state.date_text[3] = (char)('0' + dt.day / 10);
+    state.date_text[4] = (char)('0' + dt.day % 10);
+    state.date_text[5] = '/';
+    state.date_text[6] = (char)('0' + dt.year / 1000 % 10);
+    state.date_text[7] = (char)('0' + dt.year / 100 % 10);
+    state.date_text[8] = (char)('0' + dt.year / 10 % 10);
+    state.date_text[9] = (char)('0' + dt.year % 10);
+    state.date_text[10] = 0;
 }
 void render() {
     uint64_t frame_begin = state.perf_enabled ? read_tsc() : 0;
     int sw = (int)graphics_width(), sh = (int)graphics_height();
     graphics_surface_t *canvas = graphics_framebuffer_surface();
     int ty = sh - taskbar_h;
-    if (!state.initial_scene) {
+    bool first_frame = !state.initial_scene;
+    if (first_frame) {
         state.initial_scene = true;
         state.redraw_windows = true;
     }
@@ -379,10 +427,13 @@ void render() {
     if (state.previous_pointer_valid)
         restore_background(canvas, state.previous_pointer);
     if (state.previous_start)
-        restore_background(canvas, {12, ty - 202, 250, 194});
+        restore_background(canvas, {start_x, ty - start_h - start_gap, start_w, start_h});
     if (state.previous_context_open)
         restore_background(canvas, state.previous_context);
-    restore_background(canvas, {0, ty, sw, taskbar_h});
+    if (first_frame)
+        restore_background(canvas, {0, 0, sw, sh});
+    else
+        restore_background(canvas, {0, ty, sw, taskbar_h});
     if (redraw_windows) {
         for (int i = 0; i < app_count; i++)
             draw_icon((App)i, 24, 24 + i * 94);
@@ -390,8 +441,8 @@ void render() {
             int i = state.order[n];
             if (state.windows[i].visible && !state.windows[i].minimized) {
                 Window &w = state.windows[i];
-                state.previous_windows[state.previous_window_count++] = {w.x, w.y, w.w + 5,
-                                                                         w.h + 5};
+                state.previous_windows[state.previous_window_count++] = {w.x - 8, w.y - 6, w.w + 16,
+                                                                         w.h + 18};
                 draw_window(w, i);
             }
         }
@@ -404,17 +455,46 @@ void render() {
         draw_rect(0, ty, sw, taskbar_h, 0x48596a);
     else
         draw_rect(0, ty, sw, taskbar_h, glass);
-    draw_rect(0, ty, sw, 1, 0xeaf6ff);
-    draw_rect(14, ty + 9, 34, 34, 0x347ec0);
-    draw_rect(21, ty + 16, 20, 20, white);
-    draw_string(58, ty + 18, "DesktopOS", state.classic_theme ? white : ink,
-                state.classic_theme ? 0x48596a : glass);
+    draw_rect(0, ty, sw, 1, 0xf4fbff);
+    draw_rect(0, ty + taskbar_h - 3, sw, 3, 0x18334b);
+    graphics_surface_fill_rounded(canvas, {12, ty + 7, 39, 39}, 20, 0x123a71ff);
+    graphics_surface_fill_rounded(canvas, {14, ty + 8, 35, 20}, 17, 0x90c7f3a0);
+    graphics_surface_fill_rounded(canvas, {18, ty + 10, 27, 10}, 8, 0xc9edff64);
+    graphics_surface_fill_rounded(canvas, {19, ty + 18, 25, 21}, 12, 0x176abfff);
+    draw_rect(25, ty + 23, 7, 7, 0xeaf8ff);
+    draw_rect(34, ty + 22, 7, 7, 0xc8edff);
+    draw_rect(24, ty + 32, 7, 7, 0x9bd8ff);
+    draw_rect(33, ty + 31, 7, 7, 0xf2fbff);
+    draw_string_transparent(58, ty + 18, "DesktopOS", state.classic_theme ? white : ink);
     if (state.start_open) {
-        draw_rect(12, ty - 202, 250, 194, 0xeaf1f7);
-        draw_rect(12, ty - 202, 250, 30, 0x367eb8);
-        text(22, ty - 194, "DesktopOS applications", white);
-        for (int a = 0; a < app_count; a++)
-            draw_string(25, ty - 162 + a * 28, registry[a].name, ink, 0xeaf1f7);
+        int menu_y = ty - start_h - start_gap;
+        graphics_surface_fill_rounded(canvas, {start_x - 4, menu_y - 4, start_w + 8, start_h + 8},
+                                      12, 0x020a164c);
+        graphics_surface_fill_rounded(canvas, {start_x, menu_y, start_w, start_h}, 9, 0xeaf4fcf5);
+        graphics_surface_gradient(canvas, {start_x + 2, menu_y + 2, start_w - 4, 44}, 0xbce4f8f2,
+                                  0x699bc4e8);
+        graphics_surface_fill_rounded(canvas, {start_x + 12, menu_y + 9, 28, 28}, 14, 0x246dbbff);
+        draw_rect(start_x + 19, menu_y + 16, 6, 6, 0xffffff);
+        draw_rect(start_x + 27, menu_y + 16, 6, 6, 0xd5efff);
+        draw_rect(start_x + 19, menu_y + 24, 6, 6, 0xb8e0ff);
+        draw_rect(start_x + 27, menu_y + 24, 6, 6, 0xf4fbff);
+        draw_string_transparent(start_x + 50, menu_y + 15, "DESKTOPOS PROGRAMS", ink);
+        graphics_surface_fill_rounded(canvas, {start_x + 226, menu_y + 48, 126, 216}, 5,
+                                      0x7badd0a4);
+        draw_rect(start_x + 220, menu_y + 48, 1, 216, 0xa5bdcf);
+        for (int a = 0; a < app_count; a++) {
+            int row_y = menu_y + 55 + a * 39;
+            if (state.icons[a].pixels)
+                graphics_draw_texture(&state.icons[a], {start_x + 18, row_y, 27, 27});
+            draw_string_transparent(start_x + 54, row_y + 6, registry[a].name, ink);
+        }
+        draw_string_transparent(start_x + 242, menu_y + 62, "MY FILES", ink);
+        draw_string_transparent(start_x + 242, menu_y + 98, "SETTINGS", ink);
+        draw_string_transparent(start_x + 242, menu_y + 134, "SYSTEM INFO", ink);
+        draw_string_transparent(start_x + 242, menu_y + 170, "TIME ZONE", ink);
+        graphics_surface_gradient(canvas, {start_x + 2, menu_y + start_h - 40, start_w - 4, 38},
+                                  0x7597b7d8, 0x3d6286e8);
+        draw_string_transparent(start_x + 238, menu_y + start_h - 26, "SHUT DOWN", white);
     }
     if (state.context_open) {
         int menu_y = state.context_y;
@@ -431,11 +511,19 @@ void render() {
     for (int n = 0; n < state.count; n++) {
         int i = state.order[n];
         if (state.windows[i].visible) {
-            draw_rect(196 + n * 40, ty + 13, 30, 28, state.focused == i ? 0x347ec0 : 0x7895ae);
+            int bx = 142 + n * 43;
+            graphics_surface_fill_rounded(canvas, {bx, ty + 6, 38, 39}, 7,
+                                          state.focused == i ? 0x8fc8f26e : 0x618db850);
+            if (state.icons[state.windows[i].app].pixels)
+                graphics_draw_texture(&state.icons[state.windows[i].app], {bx + 5, ty + 9, 28, 28});
+            graphics_surface_fill_rounded(canvas, {bx + 5, ty + 39, 28, 3}, 1,
+                                          state.focused == i ? 0xf1fbffff : 0x31557280);
         }
     }
     draw_clock();
-    draw_string(sw - 60, ty + 18, state.clock_text, ink, glass);
+    draw_rect(sw - 86, ty + 8, 1, 36, 0x789bb789);
+    draw_string_transparent(sw - 78, ty + 8, state.clock_text, ink);
+    draw_string_transparent(sw - 78, ty + 27, state.date_text, ink);
     if (state.cursor.pixels)
         graphics_draw_texture(&state.cursor, {state.pointer_x, state.pointer_y, 24, 24});
     else {
@@ -449,7 +537,11 @@ void render() {
     state.previous_start = state.start_open;
     state.previous_context = {state.context_x, state.context_y, 176, 68};
     state.previous_context_open = state.context_open;
+    if (first_frame)
+        graphics_dirty_reset((uint32_t)sw, (uint32_t)sh);
     graphics_present();
+    if (first_frame)
+        log_write(LOG_INFO, "DESKTOP_FIRST_FRAME_PRESENTED");
     if (state.perf_enabled) {
         state.perf_cycles += read_tsc() - frame_begin;
         state.perf_frames++;
@@ -587,6 +679,7 @@ void handle_mouse(const mouse_event_t &e) {
                                        state.context_y, 176, 34)) {
                 state.start_open = true;
                 state.context_open = false;
+                log_write(LOG_INFO, "GUI_START_MENU_OPENED");
             } else if (target >= 0 && inside(state.pointer_x, state.pointer_y, state.context_x,
                                              state.context_y, 176, 34)) {
                 toggle_maximize(target);
@@ -600,11 +693,11 @@ void handle_mouse(const mouse_event_t &e) {
             }
             state.redraw_windows = true;
         } else if (state.pointer_y >= sh - taskbar_h) {
-            if (state.pointer_x < 180) {
+            if (state.pointer_x < 60) {
                 state.start_open = !state.start_open;
                 state.redraw_windows = true;
-            } else if (state.pointer_x >= 196 && state.pointer_x < 196 + state.count * 40) {
-                int item = (state.pointer_x - 196) / 40;
+            } else if (state.pointer_x >= 142 && state.pointer_x < 142 + state.count * 43) {
+                int item = (state.pointer_x - 142) / 43;
                 if (item < state.count) {
                     int target = state.order[item];
                     if (state.focused == target && !state.windows[target].minimized)
@@ -614,10 +707,11 @@ void handle_mouse(const mouse_event_t &e) {
                     state.redraw_windows = true;
                 }
             }
-        } else if (state.start_open && state.pointer_y >= sh - taskbar_h - 178 &&
-                   state.pointer_y < sh - taskbar_h - 24) {
-            int a = (state.pointer_y - (sh - taskbar_h - 162)) / 28;
-            if (a >= 0 && a < app_count)
+        } else if (state.start_open &&
+                   inside(state.pointer_x, state.pointer_y, start_x,
+                          sh - taskbar_h - start_h - start_gap, start_w, start_h)) {
+            int a = (state.pointer_y - (sh - taskbar_h - start_h - start_gap + 55)) / 39;
+            if (state.pointer_x < start_x + 220 && a >= 0 && a < app_count)
                 open_app((App)a);
         } else {
             bool hit = false;
@@ -647,6 +741,7 @@ void handle_mouse(const mouse_event_t &e) {
                         state.drag_dx = state.pointer_x - w.x;
                         state.drag_dy = state.pointer_y - w.y;
                         state.dragging = true;
+                        log_write(LOG_INFO, "GUI_WINDOW_DRAG_STARTED");
                     } else if (w.app == settings &&
                                inside(state.pointer_x, state.pointer_y, w.x + 15,
                                       w.y + title_h + 10, w.w - 30, 54)) {
@@ -714,8 +809,11 @@ void handle_mouse(const mouse_event_t &e) {
         }
     }
     if (!down) {
+        if (state.dragging)
+            log_write(LOG_INFO, "GUI_WINDOW_DRAG_COMPLETE");
         state.dragging = false;
         state.resizing = false;
+        state.taskbar_blur_valid = false;
     }
     state.left_down = down;
     state.right_down = right;
@@ -733,10 +831,12 @@ extern "C" void desktop_init(void) {
     if (state.wallpaper.pixels &&
         graphics_surface_init(&wallpaper_surface, wallpaper_cache, (uint32_t)graphics_width(),
                               (uint32_t)graphics_height(),
-                              (uint32_t)graphics_width() * sizeof(uint32_t)))
+                              (uint32_t)graphics_width() * sizeof(uint32_t))) {
+        graphics_surface_clear(&wallpaper_surface, 0x102b4dff);
         graphics_surface_draw_texture(&wallpaper_surface, &state.wallpaper,
                                       {0, 0, (int32_t)graphics_width(), (int32_t)graphics_height()},
                                       255);
+    }
     (void)graphics_load_texture("/usr/share/desktopos/assets/graphics/ui-glass-taskbar.rgba",
                                 &state.taskbar);
     (void)graphics_load_texture("/usr/share/desktopos/assets/graphics/cursor-default.rgba",
@@ -746,10 +846,15 @@ extern "C" void desktop_init(void) {
     (void)timezone_set("UTC");
     for (int i = 0; i < app_count; i++)
         open_app((App)i);
-    for (int i = 1; i < app_count; i++)
-        state.windows[app_window((App)i)].minimized = true;
-    if (app_window(about) >= 0)
+    for (int i = 0; i < app_count; i++)
+        if (i != about)
+            state.windows[app_window((App)i)].minimized = true;
+    if (app_window(about) >= 0) {
+        Window &welcome = state.windows[app_window(about)];
+        welcome.x = (int)graphics_width() / 6;
+        welcome.y = (int)graphics_height() / 6;
         focus(app_window(about));
+    }
     draw_clock();
     render();
 }
@@ -774,7 +879,6 @@ extern "C" void desktop_task(void *unused) {
         }
         if (state.perf_enabled) {
             changed = true;
-            state.redraw_windows = true;
         }
         if (scheduler_ticks() - state.last_clock >= 100) {
             state.last_clock = scheduler_ticks();

@@ -50,6 +50,7 @@ void draw_circle(int cx, int cy, int radius, uint32_t color);
 void draw_bitmap(int x, int y, int w, int h, const uint32_t *pixels);
 void draw_char(int x, int y, char ch, uint32_t fg, uint32_t bg);
 void draw_string(int x, int y, const char *s, uint32_t fg, uint32_t bg);
+void draw_string_transparent(int x, int y, const char *s, uint32_t fg);
 void graphics_emergency_text(const char *s, uint32_t color);
 uint64_t graphics_width(void);
 uint64_t graphics_height(void);

@@ -52,6 +52,7 @@ void graphics_init(void *address, uint64_t w, uint64_t h, uint64_t p, uint16_t b
     graphics_dirty_reset((uint32_t)w, (uint32_t)h);
     graphics_surface_clear(&canvas, 0x18243aff);
     graphics_present();
+    graphics_dirty_reset((uint32_t)w, (uint32_t)h);
     klogf(LOG_INFO, "Framebuffer %ux%u pitch=%u bpp=%u RGB masks=%u/%u %u/%u %u/%u", (unsigned)w,
           (unsigned)h, (unsigned)p, bits, red_size, red_shift, green_size, green_shift, blue_size,
           blue_shift);
@@ -178,7 +179,8 @@ void draw_bitmap(int x, int y, int w, int h, const uint32_t *pixels) {
     graphics_invalidate((graphics_rect_t){x, y, w, h});
 }
 
-void draw_char(int x, int y, char character, uint32_t foreground, uint32_t background) {
+static void draw_char_internal(int x, int y, char character, uint32_t foreground,
+                               uint32_t background, bool transparent) {
     const uint8_t *font = runtime_font;
     unsigned glyph = (uint8_t)character >= 0x20 ? (uint8_t)character - 0x20 : 0;
     unsigned rows = 16, row_bytes = 1;
@@ -211,10 +213,16 @@ void draw_char(int x, int y, char character, uint32_t foreground, uint32_t backg
             if (px < canvas.clip.x || px >= canvas.clip.x + canvas.clip.width || px < 0 ||
                 (uint64_t)px >= width)
                 continue;
-            row[px] = (bits[yy * row_bytes] & (0x80 >> xx)) ? fg : bg;
+            if (bits[yy * row_bytes] & (0x80 >> xx))
+                row[px] = fg;
+            else if (!transparent)
+                row[px] = bg;
         }
     }
     graphics_invalidate((graphics_rect_t){x, y, 8, (int32_t)rows});
+}
+void draw_char(int x, int y, char character, uint32_t foreground, uint32_t background) {
+    draw_char_internal(x, y, character, foreground, background, false);
 }
 
 void draw_string(int x, int y, const char *string, uint32_t foreground, uint32_t background) {
@@ -227,6 +235,19 @@ void draw_string(int x, int y, const char *string, uint32_t foreground, uint32_t
             continue;
         }
         draw_char(x, y, *string, foreground, background);
+    }
+}
+
+void draw_string_transparent(int x, int y, const char *string, uint32_t foreground) {
+    if (!string)
+        return;
+    for (; *string; string++, x += 8) {
+        if (*string == '\n') {
+            y += 16;
+            x -= 8;
+            continue;
+        }
+        draw_char_internal(x, y, *string, foreground, 0, true);
     }
 }
 
