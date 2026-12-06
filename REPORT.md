@@ -2,7 +2,7 @@
 
 ## v0.3.0 — release candidate validation
 
-Status: implementation and local release checks completed. GitHub Actions validation and public release are pending for the exact source commit; no v0.3.0 tag or release should be published before CI is green.
+Status: implementation and local release checks completed. The first GitHub Actions run (`47626808104`, source `0bf1edb`) built the cross-toolchain but failed while installing Limine because its v12.11.3 tag omits generated `configure`. CI now installs Autoconf/Automake and runs Limine's `./bootstrap` in both quality and scheduled Bochs jobs. A fresh-tag bootstrap and Limine configure/build/install were reproduced locally, followed by a passing full `make check` against that install. The corrected workflow still needs a green run on `main` before tagging. No v0.3.0 tag or public release exists.
 
 ### Build and run
 
@@ -27,8 +27,9 @@ Command: `make check` (full local gate, including Bochs; `SKIP_BOCHS` unset).
 - Limine ISO build and BIOS smoke: passed.
 - QEMU UEFI smoke with OVMF: passed.
 - QEMU APIC and PIC fallback PS/2 input smoke: passed. Covers native Set 2 keyboard text `aBCd`, keyboard/mouse IRQ delivery, pointer movement, and window context-menu dispatch.
-- QEMU TCG graphics test: 32 1024x768 composition+blur frames in 737.8 ms total (about 23.1 ms/frame), below the 100 ms/frame gate.
+- QEMU TCG graphics test: latest rerun rendered 32 1024x768 composition+blur frames in 745.7 ms total (about 23.3 ms/frame), below the 100 ms/frame gate; an earlier run took 737.8 ms.
 - Bochs debugger/emulator boot smoke: passed.
+- Limine CI setup diagnosis and rerun: the first public CI run failed with `./configure: No such file or directory` after a fresh v12.11.3 checkout. A clean checkout successfully ran `./bootstrap`, then configured and built all enabled BIOS/UEFI ports locally. The corrected `make check` using that Limine install passed the host tests, assets, BIOS/UEFI, APIC/PIC input, GUI performance, and Bochs checks. This local reproduction does not replace the pending GitHub Actions run for the corrected `main` commit.
 
 ### Implementation summary
 
