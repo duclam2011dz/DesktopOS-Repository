@@ -1,8 +1,8 @@
 # DesktopOS release and validation report
 
-## v0.3.0 — release candidate validation
+## v0.3.0 — release validation
 
-Status: implementation and local validation complete. GitHub Actions run `47661198220` passed for commit `67bed629dcfb68ebcdf8d049347b7b39239bb264`; run `47662624791` also passed all required quality steps for documentation commit `ca11c03cac0ac94a3c36069595efd99fa7fa06dd`. A final report wording correction is being validated on `main` before creating the `v0.3.0` tag. CI run `47626808104` (`0bf1edb`) found Limine's v12.11.3 tag omits generated `configure`; run `47628458739` (`14f445d`) confirmed bootstrap worked, then found `ld.lld` missing; run `47629530559` (`b98dd03`) found `llvm-objcopy` missing after `ld.lld` was available. Run `47630600808` (`b50aace`) reached `make check` but the Ubuntu clang-format-18 default disagreed with local clang-format-14. The workflow and Makefile now pin clang-format-14. CI run `47656532019` (`38e6d7d`) found the missing generated version-header dependency for `analyze`; this was fixed and passed a full clean local check. Run `47657916233` (`7d0967c`) passed analysis and build but exposed a hard-coded 1024x768 screenshot coordinate on CI's 1280x800 display and skipped UEFI because Ubuntu 24.04 ships only paired 4 MiB OVMF files. Screenshot probes now scale from the captured display and UEFI uses writable paired OVMF pflash images; CI requires UEFI. No v0.3.0 tag or public release exists yet.
+Status: DesktopOS `v0.3.0` is published at [GitHub Releases](https://github.com/duclam2011dz/DesktopOS-Repository/releases/tag/v0.3.0). Annotated tag `v0.3.0` points to `73f41de070f769e068e9306033e7b45097014341`; tag CI run `47665627379` passed quality, built release artifacts, and published the release. The attached `DesktopOS-v0.3.0.iso` and `SHA256SUMS` were downloaded and verified; ISO SHA-256 is `2af915c1840853094abd3678d568fbe496d2a11ecb957176138bab417f6fd84d`. The main CI runs `47661198220`, `47662624791`, and `47663923732` passed their respective source commits. Earlier CI diagnosis: run `47626808104` (`0bf1edb`) found Limine's v12.11.3 tag omits generated `configure`; run `47628458739` (`14f445d`) confirmed bootstrap worked, then found `ld.lld` missing; run `47629530559` (`b98dd03`) found `llvm-objcopy` missing after `ld.lld` was available. Run `47630600808` (`b50aace`) reached `make check` but Ubuntu clang-format-18 disagreed with local clang-format-14. The workflow and Makefile now pin clang-format-14. CI run `47656532019` (`38e6d7d`) found the missing generated version-header dependency for `analyze`; this was fixed. Run `47657916233` (`7d0967c`) exposed hard-coded 1024x768 screenshot coordinates on CI's 1280x800 display and UEFI being skipped because Ubuntu 24.04 ships paired 4 MiB OVMF files; resolution-aware probes and paired writable OVMF pflash support are now verified, and CI requires UEFI.
 
 ### Build and run
 
@@ -45,7 +45,7 @@ Command: `make check` (full local gate, including Bochs; `SKIP_BOCHS` unset). Fo
 - UEFI smoke now uses a private writable copy of the matching OVMF variable store. Both 2 MiB `OVMF_CODE.fd`/`OVMF_VARS.fd` and 4 MiB `OVMF_CODE_4M.fd`/`OVMF_VARS_4M.fd` boots passed locally; CI treats missing firmware as an error.
 - Bochs debugger/emulator boot smoke: passed.
 - Final clean-tree command sequence `make clean` then `PATH="$PWD/.tools/cross/install/bin:$PATH" make check`: passed end-to-end on 2026-12-06, including format/lint/analyzer, ASan/UBSan host tests, Python suites, asset generation, ISO build, BIOS and UEFI smoke, APIC/PIC input, 1024x768 visual checks, performance threshold, and Bochs debugger boot. A separate 1280x800 visual run also passed.
-- CI setup diagnosis and reruns: the first three runs found Limine generated-build and LLVM prerequisites, all fixed by explicitly installing Autotools, `lld`, `llvm`, and `mtools`. Run `47630600808` exposed clang-format version drift (CI 18 vs local 14); Makefile and CI now pin clang-format-14. Run `47657916233` exposed the screenshot coordinate and UEFI firmware detection issues, fixed and verified locally at both display sizes and with both OVMF firmware pairs. Runs `47661198220` and `47662624791` then passed all required quality steps on commits `67bed62` and `ca11c03`. This last report correction is the only change since `ca11c03`; its CI must pass before tagging. No release tag has been created.
+- Final CI gates: main run `47663923732` passed for commit `73f41de`; tag run `47665627379` passed all quality checks and generated the release ISO/checksum. The release checksum was verified after downloading both GitHub assets.
 
 ### Implementation summary
 
@@ -58,9 +58,9 @@ Command: `make check` (full local gate, including Bochs; `SKIP_BOCHS` unset). Fo
 
 ### Known verification limits
 
-- Local passing checks do not substitute for GitHub Actions. Release status remains pending until CI passes on the exact release source.
+- The tagged source passed the required CI release gate. The following implementation limits remain: the desktop is single-core and kernel-native, without user processes, writable storage, or persistent settings.
 - The software shell remains single-core and kernel-native; there are no user processes, writable storage, or persistent settings.
-- QEMU automation verifies one real window drag and screenshot, plus keyboard, context menu, and Start menu interaction. It does not yet exhaustively automate every resize/widget path.
+- QEMU automation verifies window movement to two positions, keyboard, context menu, Start menu, stationary-cursor redraw, and screenshot pixels. It does not exhaustively automate every resize/widget path.
 
 ## Historical verification record
 

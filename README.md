@@ -1,5 +1,7 @@
 # DesktopOS
 
+DesktopOS `v0.3.0` is available from the [public GitHub release](https://github.com/duclam2011dz/DesktopOS-Repository/releases/tag/v0.3.0), including the bootable ISO and SHA-256 checksum file.
+
 DesktopOS is an experimental x86_64 operating system booted by Limine. Version `0.3.0` adds a deterministic artwork pipeline, software surfaces and blur, a multi-window Aero-inspired shell, kernel-native apps, Set 2 keyboard decoding, and UTC/IANA timezone support. It remains a single-core, read-only system intended for QEMU and Bochs experimentation.
 
 ## Prerequisites
