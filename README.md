@@ -1,12 +1,20 @@
 # DesktopOS
 
-DesktopOS is an experimental x86_64 operating system. Version `v0.2` adds kernel reliability work, PS/2 input, an interactive single-window desktop, a read-only cpio initramfs, and expanded host/emulator checks.
+DesktopOS is an experimental x86_64 operating system booted by Limine. Version `0.3.0` adds a deterministic artwork pipeline, software surfaces and blur, a multi-window Aero-inspired shell, kernel-native apps, Set 2 keyboard decoding, and UTC/IANA timezone support. It remains a single-core, read-only system intended for QEMU and Bochs experimentation.
 
 ## Prerequisites
 
-Ubuntu/Debian host with GNU Make, NASM, xorriso, QEMU, `x86_64-elf-gcc`/`g++`, CMake, Ninja, clang-format, cppcheck, clang-tidy, and the Limine 12.11.3 release assets. Python 3 and `cpio` are required to build the initramfs. Unity is included under `third_party/Unity`. OVMF enables the UEFI smoke test. Bochs 3.1 with x86-64 and its internal debugger is built locally by `scripts/setup-bochs.sh`.
+Use an x86_64 cross compiler (`x86_64-elf-gcc` and `x86_64-elf-g++`), GNU Make, NASM, CMake, Ninja, clang-format, clang-tidy, cppcheck, QEMU system x86, xorriso, cpio, and Python 3. CI builds a checksum-pinned GCC 12.2.0/Binutils 2.40 bare-metal toolchain with `scripts/setup-cross.sh`. The Limine 12.11.3 files belong under `.tools/limine/install`; OVMF enables the UEFI smoke test. Bochs 3.1 with its internal debugger is built by `scripts/setup-bochs.sh` for the weekly/debugger check.
 
-The kernel expects Limine files under `.tools/limine/install`. On a fresh checkout, install Limine 12.11.3 there using its upstream release and `./configure --prefix="$PWD/install" --enable-bios --enable-bios-cd --enable-uefi-ia32 --enable-uefi-x86-64 --enable-uefi-cd && make && make install`.
+Create the project Python environment and initialize the pinned asset generator:
+
+```sh
+git submodule update --init --recursive
+python3 -m venv .venv
+.venv/bin/pip install -r third_party/AssetForge/requirements.txt
+```
+
+AssetForge is pinned as a Git submodule at a specific commit. Generated images and fonts are reproducible from its seed and manifest. IANA tzdata `2026f` is vendored under `third_party/tzdata` with its source notice and checksum.
 
 ## Build and run
 
@@ -15,15 +23,21 @@ make
 make run
 ```
 
-Use `make run-uefi` to boot through OVMF when installed.
+Use `make run-uefi` to boot through OVMF. The default ISO includes generated wallpaper/icons, PSF2 fonts, and the pinned timezone data in the read-only initramfs.
 
-## Targets
+## Desktop
+
+The shell has an Aero-inspired taskbar and start menu, desktop app icons, a movable/resizable/focusable window stack (up to 16 windows), maximize/restore, window and desktop context menus, and a visible PS/2 pointer. Built-in kernel apps are File Explorer, Terminal, Settings, About DesktopOS, and System Information. The Explorer shows initramfs assets. Terminal supports `help`, `ls`, `cat <path>`, `about`, `mem`, and `uptime`. Settings cycles UTC, America/New_York, Europe/London, Asia/Ho_Chi_Minh, and Asia/Tokyo for the current boot; the bundled IANA database applies DST rules, and a working Aero/Classic theme toggle is available. Ctrl+Alt+T opens Terminal. Keyboard layout is US ASCII using native Set 2 scancodes.
+
+## Build and verification targets
 
 - `make`: build the kernel and hybrid BIOS/UEFI ISO.
-- `make release`: produce a debug-stripped kernel ELF.
+- `make release-iso`: create `build/DesktopOS-v0.3.0.iso` and `build/SHA256SUMS`.
 - `make run` / `make run-uefi`: boot in QEMU.
-- `make test`: run host tests with CTest/Unity.
-- `make check`: run formatting, static checks, host tests, QEMU firmware and PS/2 input smoke tests, and the Bochs debugger boot smoke test.
-- `make clean`: remove generated build output.
+- `make test`: run ASan/UBSan host unit tests and Python/AssetForge tests.
+- `make check`: formatting, static analysis, host tests, asset validation, ISO build, QEMU BIOS/UEFI boot, APIC/PIC PS/2 text input, and the QEMU TCG 1024x768 composition/blur performance gate. It also runs Bochs unless `SKIP_BOCHS=1` is set.
+- `make bochs`: start the debugger-enabled emulator.
+- `scripts/setup-bochs.sh`: build the pinned Bochs debugger locally.
+- `scripts/setup-cross.sh`: build the checksum-verified x86_64-elf cross compiler used by CI.
 
-The desktop accepts US ASCII text in its focused field, Tab cycles focus, Enter or Space activates the focused control, and the PS/2 mouse moves the pointer, focuses controls, drags the title bar, and closes the welcome window. Storage is read-only. See `ARCHITECTURE.md`, `RULES.md`, and `CHANGELOG.md` for design and release notes. DesktopOS is MIT licensed; third-party components retain their own licenses.
+Release source, checks, emulator notes, and known verification limits are recorded in `REPORT.md`. The release workflow publishes the ISO and SHA256 file only after tag CI passes. DesktopOS is MIT licensed; third-party components retain their own license and attribution.

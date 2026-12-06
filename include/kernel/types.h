@@ -14,7 +14,12 @@ typedef _Bool bool;
 #define ALIGNED(n) __attribute__((aligned(n)))
 #define UNUSED __attribute__((unused))
 typedef enum {
-    K_OK = 0, K_ERR = -1, K_ENOMEM = -2, K_EINVAL = -3,
-    K_EROFS = -4, K_ENOENT = -5, K_EOVERFLOW = -6
+    K_OK = 0,
+    K_ERR = -1,
+    K_ENOMEM = -2,
+    K_EINVAL = -3,
+    K_EROFS = -4,
+    K_ENOENT = -5,
+    K_EOVERFLOW = -6
 } kstatus_t;
 #endif

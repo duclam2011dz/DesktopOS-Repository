@@ -1,3 +1,6 @@
 [submodule "third_party/Unity"]
 	path = third_party/Unity
 	url = https://github.com/ThrowTheSwitch/Unity.git
+[submodule "third_party/AssetForge"]
+	path = third_party/AssetForge
+	url = https://github.com/duclam2011dz/AssetForge-Repository.git

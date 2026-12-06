@@ -1,4 +1,5 @@
 #include "../fs/vfs.h"
+#include <kernel/config.h>
 #include <kernel/desktop.h>
 #include <kernel/graphics.h>
 #include <kernel/input.h>
@@ -27,7 +28,7 @@ extern void desktop_init(void);
 extern volatile struct limine_module_request initramfs_request;
 void kernel_main(void) {
     log_init();
-    log_write(LOG_INFO, "DesktopOS v0.1 booting");
+    klogf(LOG_INFO, "DesktopOS %s booting", DESKTOPOS_VERSION);
     boot_info_init();
     klogf(LOG_DEBUG, "ELF symbol lookup: %s", symbol_lookup((uintptr_t)kernel_main));
     cpu_init();
@@ -60,7 +61,7 @@ void kernel_main(void) {
     scheduler_init();
     if (!thread_create(desktop_task, 0))
         panic("failed to create desktop thread");
-    log_write(LOG_INFO, "DesktopOS v0.2 initialized; interrupts enabled");
+    klogf(LOG_INFO, "DesktopOS %s initialized; interrupts enabled", DESKTOPOS_VERSION);
     __asm__ volatile("sti");
     for (;;)
         __asm__ volatile("hlt");

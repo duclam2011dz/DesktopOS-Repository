@@ -1,30 +1,31 @@
-# Architecture
+# DesktopOS architecture
 
-DesktopOS v0.2 is a single-CPU x86_64 kernel booted by Limine. Limine supplies the framebuffer, HHDM, memory map, ELF metadata, and an optional read-only initramfs module. The kernel initializes CPU state, descriptor tables and exception/IRQ handling before memory, timer, PS/2 input, VFS, and desktop services.
+DesktopOS `0.3.0` is a single-core x86_64 kernel booted by Limine. The bootloader supplies framebuffer, HHDM, memory-map, ELF metadata, and the read-only cpio newc initramfs. Kernel services use freestanding C17; rendering and desktop state use freestanding C++20; assembly entry/interrupt stubs preserve the C ABI. The kernel is built with `-mgeneral-regs-only` and does not link hosted libc.
 
-## Layers and interfaces
+## Boot and kernel services
 
-- `arch/x86_64`: Limine entry, GDT/IDT, ABI-aligned interrupt stubs, PIC/PIT fallback, Local APIC and I/O APIC routing, CPUID, and XSAVE/FXSAVE state operations.
-- `mm`: reserved-page-aware bitmap PMM, four-level VMM map/translate/unmap, and a 16-byte-aligned heap that maps pages on demand until physical memory is exhausted. VMM unmap clears the virtual mapping and reports the physical address and flags; it does not free the physical page.
-- `drivers`: UART logging output, PIT timer, PCI enumeration, and PS/2 keyboard/mouse. IRQ top halves only read the controller byte and enqueue it. The desktop thread decodes bytes and processes independent keyboard and mouse queues.
-- `kernel`: boot sequence, safe bounded logger formatter, panic/diagnostics, utility functions, and a preemptive single-core round-robin scheduler with yield and thread exit.
-- `graphics` / `desktop`: Limine framebuffer adapter, clipping, primitives, PSF bitmap font, backbuffer, desktop panel, interactive welcome window, pointer, focusable text/button/close controls, and window dragging. Rendering only runs in the desktop thread.
-- `fs`: read-only VFS backed by `cpio newc`. If the boot module is absent or invalid, the kernel mounts a fallback read-only RAM filesystem containing `README.TXT`.
+- `arch/x86_64`: Limine entry, GDT/IDT, ABI-aligned interrupt stubs, PIC fallback, Local APIC and I/O APIC routing, CPUID, and XSAVE/FXSAVE state operations.
+- `mm`: reserved-page-aware bitmap PMM, four-level VMM map/translate/unmap, and aligned heap allocation with overflow checks and demand mapping.
+- `kernel`: initialization, safe bounded logger, panic/diagnostics, ELF symbols, single-core round-robin scheduling, RTC UTC conversion, and TZif timezone support.
+- `drivers`: UART logging, PIT, PCI enumeration, and PS/2 keyboard/mouse. IRQ top halves only read controller bytes and enqueue them; input decoding and GUI dispatch happen in the desktop thread.
+- `fs`: read-only VFS over cpio newc, normalized paths, file reads, directory traversal, and fallback RAM root if the boot module is absent or invalid.
 
-The kernel uses freestanding C17; desktop rendering uses freestanding C++20 behind C-callable interfaces. Low-level boundaries preserve the C ABI. Kernel compilation uses `-mgeneral-regs-only`; thread switches save x87/SSE and AVX state with XSAVE when supported (never AVX-512), or x87/SSE with FXSAVE otherwise. No hosted libc is linked into the kernel.
+## Keyboard and input
 
-## CPU and interrupt policy
+The i8042 translation bit is disabled and the keyboard is configured for native Set 2. Controller commands use bounded ACK/RESEND retries. The decoder tracks E0/F0 prefixes, Shift sides, Caps Lock, and separates physical keycodes from US ASCII. Caps LED updates run outside IRQ context. Keyboard and mouse have independent queues; GUI rendering never runs in an ISR. Scheduler ticks route through the I/O APIC when initialized and retain PIC fallback.
 
-The kernel runs on one CPU. It enables the Local APIC and routes PIT, keyboard, and mouse through the I/O APIC when supported. If APIC setup is unavailable, it unmasks the required PIC lines. PIT ticks drive round-robin preemption; software interrupt `0x30` implements yield and thread exit. The scheduler keeps a per-thread extended-state area and restores it on every switch.
+## Graphics and desktop
 
-PS/2 input is initialized with bounded controller waits. The keyboard uses translated Set 1 scancodes and a US ASCII map; the mouse uses three-byte packets. Queue overflow drops newest input and emits a reset/resynchronization event after queued events drain. GUI work stays out of interrupt context.
+`graphics/surface.c` provides premultiplied RGBA surfaces, AFRG texture decoding, clipped fills, rounded rectangles, gradients, alpha blending, separable Gaussian blur, drop shadows, and dirty rectangles. The Limine framebuffer adapter writes through a backbuffer and converts the supplied RGB masks. The desktop loads a PSF2 8x16 font and generated RGBA assets from VFS. Static wallpaper and desktop artwork are retained; rendering restores prior damage regions before drawing changed windows, taskbar, and pointer. Taskbar glass uses software Gaussian blur on a half-resolution intermediate surface to keep TCG composition within the measured frame budget.
 
-## Memory and filesystem policy
+The desktop application registry is static and supports up to 16 simultaneous window slots. Each built-in app runs in kernel context: File Explorer lists initramfs assets; Terminal implements `help`, `ls`, `cat`, `about`, `mem`, and `uptime`; Settings cycles five IANA zones and changes an Aero/Classic theme temporarily; About and System Information show OS details. The shell supports focus, z-order, minimize/maximize/restore, close, drag, resize, window/desktop context menus, start menu, icons, and a mouse pointer. It has no user processes or writable storage.
 
-PMM only allocates complete usable pages. All non-usable map ranges, boot modules, and physical page zero remain reserved, and `pmm_free_page` ignores reserved, invalid, and already-free pages. Heap requests are overflow-checked and 16-byte aligned; heap pages are committed lazily from PMM.
+## Assets and timezones
 
-VFS paths are case-sensitive. Repeated separators and `.` are normalized, `..` moves toward root but cannot escape it, and relative paths are interpreted from root. A trailing slash requires a directory. Files and directories are read-only in this release.
+`third_party/AssetForge` is pinned to a specific public MIT repository commit. Its deterministic generators use a fixed seed and emit PNG, AFRG RGBA, PSF2 at three sizes, and a SHA256 manifest. `scripts/pack_assets.py` validates content and stages runtime assets into initramfs. The runtime uses the 8x16 PSF2 font; the larger PSF2 outputs remain available as packaged assets.
 
-## Build and verification
+IANA tzdata `2026f` is vendored as a deterministic archive with checksum and license notice. `scripts/prepare_tzdata.py` verifies and extracts it. RTC returns UTC epoch time; the TZif reader applies transitions and POSIX DST footer rules for the selected IANA zone. The Settings app switches between UTC and `America/New_York` during the current boot.
 
-`make` builds `build/desktopos.iso`. `make check` runs formatting, static analysis, host unit tests, the freestanding build, QEMU BIOS and UEFI boot smoke tests when OVMF is present, QEMU PS/2 input integration tests in APIC and PIC-fallback modes, and the debugger-enabled Bochs boot smoke test. Run `scripts/setup-bochs.sh` on a fresh checkout if the local Bochs build is missing.
+## Build, CI, and release
+
+Root `VERSION` is the canonical version (`0.3.0`); Make generates the header used by kernel metadata. `scripts/setup-cross.sh` verifies SHA-512 hashes for Binutils 2.40 and GCC 12.2.0 and builds a freestanding `x86_64-elf` compiler. `make check` runs formatting, cppcheck/clang-tidy, GCC analyzer, ASan/UBSan host tests, deterministic asset and timezone tests, ISO build, QEMU BIOS/UEFI boot, Set 2 text-entry and PS/2 mouse/menu tests with APIC/PIC, QEMU TCG 1024x768 composition/blur performance check (100ms/frame ceiling), and debugger-enabled Bochs unless explicitly skipped. GitHub Actions repeats required checks for PRs, main pushes, and version tags; Bochs runs weekly. The tag workflow creates a GitHub release with ISO and SHA256 only after the tag CI job succeeds.

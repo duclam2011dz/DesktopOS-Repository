@@ -1,7 +1,10 @@
 #ifndef DESKTOPOS_MEMORY_H
 #define DESKTOPOS_MEMORY_H
 #include <kernel/types.h>
-typedef struct { uint64_t base, length; bool usable; } pmm_range_t;
+typedef struct {
+    uint64_t base, length;
+    bool usable;
+} pmm_range_t;
 void pmm_init(void);
 void pmm_init_ranges(const pmm_range_t *ranges, size_t count);
 uint64_t pmm_alloc_page(void);

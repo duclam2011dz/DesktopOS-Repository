@@ -1,0 +1,102 @@
+name: DesktopOS CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ["v*"]
+  schedule:
+    - cron: "17 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install build and emulator tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bison flex libgmp-dev libmpfr-dev libmpc-dev \
+            texinfo libisl-dev cmake ninja-build clang-format clang-tidy cppcheck nasm qemu-system-x86 \
+            xorriso cpio ovmf python3-venv python3-pip shellcheck shfmt jq
+      - name: Build x86_64-elf GCC 12.2 toolchain
+        run: JOBS=2 scripts/setup-cross.sh
+      - name: Create project virtual environment
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r third_party/AssetForge/requirements.txt
+          .venv/bin/pip install pytest pytest-cov hypothesis pyelftools PyYAML click rich Pillow==12.3.0
+      - name: Install Limine 12.11.3
+        run: |
+          mkdir -p .tools
+          git clone --depth 1 --branch v12.11.3 https://github.com/limine-bootloader/limine.git .tools/limine
+          cd .tools/limine
+          ./configure --prefix="$GITHUB_WORKSPACE/.tools/limine/install" --enable-bios \
+            --enable-bios-cd --enable-uefi-ia32 --enable-uefi-x86-64 --enable-uefi-cd
+          make -j2
+          make install
+      - name: Verify formatting, static analysis, sanitizers, BIOS/UEFI and input
+        run: SKIP_BOCHS=1 make check
+      - name: Prepare release image and checksum
+        run: make release-iso
+        if: startsWith(github.ref, 'refs/tags/v')
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: DesktopOS-${{ github.ref_name }}
+          path: |
+            build/DesktopOS-v*.iso
+            build/SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: quality
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DesktopOS-${{ github.ref_name }}
+          path: release
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: DesktopOS ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release/*.iso
+            release/SHA256SUMS
+
+  bochs-weekly:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install Bochs build dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential libx11-dev libwxgtk3.2-dev libgtk2.0-dev libreadline-dev libncurses-dev xorriso cpio qemu-system-x86
+      - name: Build debugger-enabled Bochs
+        run: JOBS=2 scripts/setup-bochs.sh
+      - name: Install kernel toolchain and Limine
+        run: |
+          sudo apt-get install -y build-essential bison flex libgmp-dev libmpfr-dev libmpc-dev texinfo libisl-dev cmake ninja-build clang-format clang-tidy cppcheck nasm python3-venv python3-pip
+          JOBS=2 scripts/setup-cross.sh
+          python3 -m venv .venv
+          .venv/bin/pip install -r third_party/AssetForge/requirements.txt
+          mkdir -p .tools
+          git clone --depth 1 --branch v12.11.3 https://github.com/limine-bootloader/limine.git .tools/limine
+          cd .tools/limine
+          ./configure --prefix="$GITHUB_WORKSPACE/.tools/limine/install" --enable-bios --enable-bios-cd --enable-uefi-ia32 --enable-uefi-x86-64 --enable-uefi-cd
+          make -j2 && make install
+      - name: Build ISO and run Bochs debugger smoke test
+        run: make iso && BOCHS=.tools/bochs-build/stable/bin/bochs .venv/bin/python scripts/bochs_smoke.py

@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.0 — graphics engine and Aero-inspired desktop
+
+- Configure native PS/2 Set 2 with translation disabled, bounded ACK/RESEND handling, independent Shift sides, Caps Lock/LED support, and QEMU US ASCII text-entry coverage.
+- Add canonical `VERSION` metadata, recursive source discovery, generated version header, and automatic header dependencies.
+- Add premultiplied RGBA surfaces, AFRG textures, clipping, rounded rectangles, gradients, alpha blending, Gaussian blur, drop shadows, and damage tracking.
+- Add the public MIT AssetForge submodule pinned to commit `6063e3cfb5432bf07f9af46e0dcb0f01adc22c82`; generate reproducible wallpaper, app icons, cursor, UI artwork, three PSF2 fonts, manifest, and SHA256 validation.
+- Add UTC RTC support and package IANA tzdata `2026f`; TZif transitions and POSIX DST rules drive the taskbar clock and temporary Settings timezone selection.
+- Add the Aero-inspired shell with generated wallpaper, blurred glass taskbar, start menu, desktop/window context menus, icons, pointer, focus/Z-order, up to 16 window slots, dragging, resizing, close, minimize/maximize/restore, and built-in Explorer, Terminal, Settings, About, and System Information apps.
+- Settings cycles UTC, America/New_York, Europe/London, Asia/Ho_Chi_Minh, and Asia/Tokyo, and switches between working Aero and Classic themes for the current boot.
+- Add TCG software-composition and blur timing coverage, input APIC/PIC integration, host sanitizer tests, asset/tzdata validation, and GitHub Actions CI with gated ISO/SHA256 release publishing and weekly Bochs testing.
+- Add `REPORT.md` with verifiable v0.1/v0.2 history and v0.3 build/test/debug evidence.
+
 ## v0.2 — interactive desktop and reliability
 
 - Added a bounded, unit-tested kernel log formatter; reserved-range-safe PMM; overflow-checked, lazy-growing heap; VMM translate/unmap; and a preemptive round-robin scheduler with yield, thread exit, and per-thread XSAVE/FXSAVE state.

@@ -8,6 +8,7 @@
 struct raw_byte {
     uint8_t source, byte;
 };
+
 static struct raw_byte raw[RAW_CAPACITY];
 static volatile uint16_t raw_head, raw_tail;
 static volatile bool raw_overflow;
@@ -15,29 +16,12 @@ static keyboard_event_t key_events[EVENT_CAPACITY];
 static mouse_event_t mouse_events[EVENT_CAPACITY];
 static volatile uint16_t key_head, key_tail, mouse_head, mouse_tail;
 static volatile bool key_overflow, mouse_overflow;
-static bool extended, shift_down;
+static bool break_pending, extended, caps_lock, caps_led_dirty;
+static uint8_t modifiers, pause_index;
+static bool left_shift_down, right_shift_down, left_ctrl_down, right_ctrl_down, left_alt_down,
+    right_alt_down;
+static const uint8_t pause_tail[] = {0x14, 0x77, 0xe1, 0xf0, 0x14, 0xf0, 0x77};
 static uint8_t packet[3], packet_index, mouse_buttons;
-
-void input_core_reset(void) {
-    raw_head = raw_tail = key_head = key_tail = mouse_head = mouse_tail = 0;
-    raw_overflow = key_overflow = mouse_overflow = false;
-    extended = shift_down = false;
-    packet_index = mouse_buttons = 0;
-    memset(raw, 0, sizeof(raw));
-    memset(key_events, 0, sizeof(key_events));
-    memset(mouse_events, 0, sizeof(mouse_events));
-}
-
-static bool raw_push(uint8_t source, uint8_t byte) {
-    uint16_t next = RING_NEXT(raw_head, RAW_CAPACITY);
-    if (next == raw_tail) {
-        raw_overflow = true;
-        return false;
-    }
-    raw[raw_head] = (struct raw_byte){source, byte};
-    raw_head = next;
-    return true;
-}
 
 static void key_push(keyboard_event_t event) {
     uint16_t next = RING_NEXT(key_head, EVENT_CAPACITY);
@@ -59,62 +43,298 @@ static void mouse_push(mouse_event_t event) {
     mouse_head = next;
 }
 
-static uint8_t ascii_for(uint8_t code, bool shift) {
-    static const char plain[] = {0,   27,  '1',  '2',  '3',  '4', '5', '6',  '7', '8', '9', '0',
-                                 '-', '=', '\b', '\t', 'q',  'w', 'e', 'r',  't', 'y', 'u', 'i',
-                                 'o', 'p', '[',  ']',  '\n', 0,   'a', 's',  'd', 'f', 'g', 'h',
-                                 'j', 'k', 'l',  ';',  '\'', '`', 0,   '\\', 'z', 'x', 'c', 'v',
-                                 'b', 'n', 'm',  ',',  '.',  '/', 0,   '*',  0,   ' '};
-    static const char shifted[] = {0,   27,  '!',  '@',  '#',  '$', '%', '^', '&', '*', '(', ')',
-                                   '_', '+', '\b', '\t', 'Q',  'W', 'E', 'R', 'T', 'Y', 'U', 'I',
-                                   'O', 'P', '{',  '}',  '\n', 0,   'A', 'S', 'D', 'F', 'G', 'H',
-                                   'J', 'K', 'L',  ':',  '"',  '~', 0,   '|', 'Z', 'X', 'C', 'V',
-                                   'B', 'N', 'M',  '<',  '>',  '?', 0,   '*', 0,   ' '};
-    if (code >= sizeof(plain))
-        return 0;
-    return (uint8_t)(shift ? shifted[code] : plain[code]);
+static bool raw_push(uint8_t source, uint8_t byte) {
+    uint16_t next = RING_NEXT(raw_head, RAW_CAPACITY);
+    if (next == raw_tail) {
+        raw_overflow = true;
+        return false;
+    }
+    raw[raw_head] = (struct raw_byte){source, byte};
+    raw_head = next;
+    return true;
 }
 
-static uint16_t key_for(uint8_t code, bool is_extended) {
-    if (is_extended)
-        return INPUT_KEY_NONE;
+static input_key_t set2_key(uint8_t code, bool ext) {
+    if (ext) {
+        switch (code) {
+        case 0x11:
+            return INPUT_KEY_RIGHT_ALT;
+        case 0x14:
+            return INPUT_KEY_RIGHT_CTRL;
+        case 0x69:
+            return INPUT_KEY_END;
+        case 0x6b:
+            return INPUT_KEY_LEFT;
+        case 0x70:
+            return INPUT_KEY_NONE;
+        case 0x71:
+            return INPUT_KEY_DELETE;
+        case 0x74:
+            return INPUT_KEY_RIGHT;
+        case 0x75:
+            return INPUT_KEY_UP;
+        case 0x7a:
+            return INPUT_KEY_NONE;
+        case 0x6c:
+            return INPUT_KEY_HOME;
+        case 0x72:
+            return INPUT_KEY_DOWN;
+        default:
+            return INPUT_KEY_NONE;
+        }
+    }
     switch (code) {
-    case 0x0e:
-        return INPUT_KEY_BACKSPACE;
-    case 0x0f:
-        return INPUT_KEY_TAB;
     case 0x1c:
-        return INPUT_KEY_ENTER;
-    case 0x01:
-        return INPUT_KEY_ESCAPE;
+        return INPUT_KEY_A;
+    case 0x32:
+        return INPUT_KEY_B;
+    case 0x21:
+        return INPUT_KEY_C;
+    case 0x23:
+        return INPUT_KEY_D;
+    case 0x24:
+        return INPUT_KEY_E;
+    case 0x2b:
+        return INPUT_KEY_F;
+    case 0x34:
+        return INPUT_KEY_G;
+    case 0x33:
+        return INPUT_KEY_H;
+    case 0x43:
+        return INPUT_KEY_I;
+    case 0x3b:
+        return INPUT_KEY_J;
+    case 0x42:
+        return INPUT_KEY_K;
+    case 0x4b:
+        return INPUT_KEY_L;
+    case 0x3a:
+        return INPUT_KEY_M;
+    case 0x31:
+        return INPUT_KEY_N;
+    case 0x44:
+        return INPUT_KEY_O;
+    case 0x4d:
+        return INPUT_KEY_P;
+    case 0x15:
+        return INPUT_KEY_Q;
+    case 0x2d:
+        return INPUT_KEY_R;
+    case 0x1b:
+        return INPUT_KEY_S;
+    case 0x2c:
+        return INPUT_KEY_T;
+    case 0x3c:
+        return INPUT_KEY_U;
     case 0x2a:
+        return INPUT_KEY_V;
+    case 0x1d:
+        return INPUT_KEY_W;
+    case 0x22:
+        return INPUT_KEY_X;
+    case 0x35:
+        return INPUT_KEY_Y;
+    case 0x1a:
+        return INPUT_KEY_Z;
+    case 0x16:
+        return INPUT_KEY_1;
+    case 0x1e:
+        return INPUT_KEY_2;
+    case 0x26:
+        return INPUT_KEY_3;
+    case 0x25:
+        return INPUT_KEY_4;
+    case 0x2e:
+        return INPUT_KEY_5;
     case 0x36:
-        return INPUT_KEY_SHIFT;
-    default: {
-        uint8_t ascii = ascii_for(code, false);
-        return ascii ? ascii : INPUT_KEY_NONE;
-    }
+        return INPUT_KEY_6;
+    case 0x3d:
+        return INPUT_KEY_7;
+    case 0x3e:
+        return INPUT_KEY_8;
+    case 0x46:
+        return INPUT_KEY_9;
+    case 0x45:
+        return INPUT_KEY_0;
+    case 0x4e:
+        return INPUT_KEY_MINUS;
+    case 0x55:
+        return INPUT_KEY_EQUAL;
+    case 0x54:
+        return INPUT_KEY_LBRACKET;
+    case 0x5b:
+        return INPUT_KEY_RBRACKET;
+    case 0x5d:
+        return INPUT_KEY_BACKSLASH;
+    case 0x4c:
+        return INPUT_KEY_SEMICOLON;
+    case 0x52:
+        return INPUT_KEY_APOSTROPHE;
+    case 0x0e:
+        return INPUT_KEY_GRAVE;
+    case 0x41:
+        return INPUT_KEY_COMMA;
+    case 0x49:
+        return INPUT_KEY_PERIOD;
+    case 0x4a:
+        return INPUT_KEY_SLASH;
+    case 0x29:
+        return INPUT_KEY_SPACE;
+    case 0x66:
+        return INPUT_KEY_BACKSPACE;
+    case 0x0d:
+        return INPUT_KEY_TAB;
+    case 0x5a:
+        return INPUT_KEY_ENTER;
+    case 0x76:
+        return INPUT_KEY_ESCAPE;
+    case 0x58:
+        return INPUT_KEY_CAPS_LOCK;
+    case 0x12:
+        return INPUT_KEY_LEFT_SHIFT;
+    case 0x59:
+        return INPUT_KEY_RIGHT_SHIFT;
+    case 0x14:
+        return INPUT_KEY_LEFT_CTRL;
+    case 0x11:
+        return INPUT_KEY_LEFT_ALT;
+    default:
+        return INPUT_KEY_NONE;
     }
 }
 
-void input_keyboard_feed(uint8_t scancode) {
-    if (scancode == 0xe0) {
+static uint8_t key_ascii(input_key_t key, bool shifted, bool caps) {
+    if (key >= INPUT_KEY_A && key <= INPUT_KEY_Z) {
+        uint8_t letter = (uint8_t)('a' + key - INPUT_KEY_A);
+        return (uint8_t)((shifted ^ caps) ? letter - 'a' + 'A' : letter);
+    }
+    const char plain[] = "1234567890-=[]\\;'`,./ ";
+    const char shifted_symbols[] = "!@#$%^&*()_+{}|:\"~<>? ";
+    if (key >= INPUT_KEY_1 && key <= INPUT_KEY_SPACE) {
+        unsigned index = (unsigned)(key - INPUT_KEY_1);
+        if (index < sizeof(plain) - 1)
+            return (uint8_t)(shifted ? shifted_symbols[index] : plain[index]);
+    }
+    if (key == INPUT_KEY_ENTER)
+        return '\n';
+    if (key == INPUT_KEY_BACKSPACE)
+        return '\b';
+    if (key == INPUT_KEY_TAB)
+        return '\t';
+    return 0;
+}
+
+static uint8_t modifier_flags(void) {
+    return (uint8_t)(modifiers | (caps_lock ? INPUT_MOD_CAPS : 0));
+}
+
+static uint8_t modifier_bit(input_key_t key) {
+    switch (key) {
+    case INPUT_KEY_LEFT_SHIFT:
+    case INPUT_KEY_RIGHT_SHIFT:
+        return INPUT_MOD_SHIFT;
+    case INPUT_KEY_LEFT_CTRL:
+    case INPUT_KEY_RIGHT_CTRL:
+        return INPUT_MOD_CTRL;
+    case INPUT_KEY_LEFT_ALT:
+    case INPUT_KEY_RIGHT_ALT:
+        return INPUT_MOD_ALT;
+    default:
+        return 0;
+    }
+}
+
+static void set_modifier(input_key_t key, bool pressed) {
+    switch (key) {
+    case INPUT_KEY_LEFT_SHIFT:
+        left_shift_down = pressed;
+        break;
+    case INPUT_KEY_RIGHT_SHIFT:
+        right_shift_down = pressed;
+        break;
+    case INPUT_KEY_LEFT_CTRL:
+        left_ctrl_down = pressed;
+        break;
+    case INPUT_KEY_RIGHT_CTRL:
+        right_ctrl_down = pressed;
+        break;
+    case INPUT_KEY_LEFT_ALT:
+        left_alt_down = pressed;
+        break;
+    case INPUT_KEY_RIGHT_ALT:
+        right_alt_down = pressed;
+        break;
+    default:
+        return;
+    }
+    modifiers = (uint8_t)((left_shift_down || right_shift_down ? INPUT_MOD_SHIFT : 0) |
+                          (left_ctrl_down || right_ctrl_down ? INPUT_MOD_CTRL : 0) |
+                          (left_alt_down || right_alt_down ? INPUT_MOD_ALT : 0));
+}
+
+static void clear_modifiers(void) {
+    left_shift_down = right_shift_down = false;
+    left_ctrl_down = right_ctrl_down = false;
+    left_alt_down = right_alt_down = false;
+    modifiers = 0;
+}
+
+void input_core_reset(void) {
+    raw_head = raw_tail = key_head = key_tail = mouse_head = mouse_tail = 0;
+    raw_overflow = key_overflow = mouse_overflow = false;
+    break_pending = extended = caps_lock = caps_led_dirty = false;
+    modifiers = pause_index = 0;
+    clear_modifiers();
+    packet_index = mouse_buttons = 0;
+    memset(raw, 0, sizeof(raw));
+    memset(key_events, 0, sizeof(key_events));
+    memset(mouse_events, 0, sizeof(mouse_events));
+}
+
+void input_keyboard_feed(uint8_t byte) {
+    if (pause_index) {
+        if (byte == pause_tail[pause_index - 1]) {
+            if (++pause_index == sizeof(pause_tail) + 1) {
+                pause_index = 0;
+                key_push((keyboard_event_t){.key = INPUT_KEY_PAUSE, .pressed = true});
+            }
+            return;
+        }
+        pause_index = 0;
+    }
+    if (byte == 0xe1) {
+        pause_index = 1;
+        return;
+    }
+    if (byte == 0xe0) {
         extended = true;
         return;
     }
-    bool pressed = !(scancode & 0x80);
-    uint8_t code = scancode & 0x7f;
-    bool is_extended = extended;
-    extended = false;
-    if (!is_extended && (code == 0x2a || code == 0x36))
-        shift_down = pressed;
-    uint16_t key = key_for(code, is_extended);
+    if (byte == 0xf0) {
+        break_pending = true;
+        return;
+    }
+    if (input_ps2_response_is_ack(byte) || input_ps2_response_is_resend(byte))
+        return;
+
+    bool pressed = !break_pending;
+    bool ext = extended;
+    break_pending = extended = false;
+    input_key_t key = set2_key(byte, ext);
     if (key == INPUT_KEY_NONE)
         return;
-    key_push((keyboard_event_t){.key = key,
-                                .ascii = pressed && key < 256 ? ascii_for(code, shift_down) : 0,
-                                .modifiers = shift_down ? INPUT_MOD_SHIFT : 0,
-                                .pressed = pressed});
+
+    uint8_t bit = modifier_bit(key);
+    if (bit) {
+        set_modifier(key, pressed);
+    }
+    if (key == INPUT_KEY_CAPS_LOCK && pressed) {
+        caps_lock = !caps_lock;
+        caps_led_dirty = true;
+    }
+    uint8_t ascii = pressed ? key_ascii(key, (modifiers & INPUT_MOD_SHIFT) != 0, caps_lock) : 0;
+    key_push((keyboard_event_t){
+        .key = key, .ascii = ascii, .modifiers = modifier_flags(), .pressed = pressed});
 }
 
 void input_mouse_feed(uint8_t byte) {
@@ -153,12 +373,10 @@ void input_process(void) {
     }
     if (raw_overflow) {
         raw_overflow = false;
-        extended = false;
-        shift_down = false;
-        packet_index = 0;
-        mouse_buttons = 0;
-        key_overflow = true;
-        mouse_overflow = true;
+        break_pending = extended = false;
+        clear_modifiers();
+        pause_index = packet_index = mouse_buttons = 0;
+        key_overflow = mouse_overflow = true;
     }
 }
 
@@ -172,7 +390,7 @@ bool keyboard_event_pop(keyboard_event_t *event) {
     }
     if (key_overflow) {
         key_overflow = false;
-        shift_down = false;
+        clear_modifiers();
         *event = (keyboard_event_t){.key = INPUT_KEY_RESET};
         return true;
     }
@@ -196,5 +414,13 @@ bool mouse_event_pop(mouse_event_t *event) {
     return false;
 }
 
-/* Called only by the bounded IRQ top half. */
 bool input_raw_push(uint8_t source, uint8_t byte) { return raw_push(source, byte); }
+bool input_caps_led_update(uint8_t *leds) {
+    if (!leds || !caps_led_dirty)
+        return false;
+    caps_led_dirty = false;
+    *leds = caps_lock ? 4 : 0;
+    return true;
+}
+bool input_ps2_response_is_ack(uint8_t response) { return response == 0xfa; }
+bool input_ps2_response_is_resend(uint8_t response) { return response == 0xfe; }
