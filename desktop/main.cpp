@@ -71,6 +71,10 @@ graphics_surface_t blur_surface{};
 bool inside(int x, int y, int l, int t, int w, int h) {
     return x >= l && y >= t && x < l + w && y < t + h;
 }
+bool overlaps(graphics_rect_t a, graphics_rect_t b) {
+    return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height &&
+           b.y < a.y + a.height;
+}
 uint64_t read_tsc() {
     uint32_t low, high;
     __asm__ volatile("rdtsc" : "=a"(low), "=d"(high));
@@ -407,7 +411,7 @@ void draw_clock() {
     state.date_text[9] = (char)('0' + dt.year % 10);
     state.date_text[10] = 0;
 }
-void render() {
+void render(bool clock_refresh = false) {
     uint64_t frame_begin = state.perf_enabled ? read_tsc() : 0;
     int sw = (int)graphics_width(), sh = (int)graphics_height();
     graphics_surface_t *canvas = graphics_framebuffer_surface();
@@ -417,17 +421,35 @@ void render() {
         state.initial_scene = true;
         state.redraw_windows = true;
     }
-    bool redraw_windows = state.redraw_windows || state.previous_start || state.start_open ||
-                          state.previous_context_open || state.context_open;
+    bool pointer_moved =
+        state.previous_pointer_valid && (state.pointer_x != state.previous_pointer.x ||
+                                         state.pointer_y != state.previous_pointer.y);
+    graphics_rect_t pointer_rect = {state.pointer_x, state.pointer_y, 24, 24};
+    bool pointer_over_window = false;
+    for (int i = 0; i < max_windows; i++) {
+        const Window &w = state.windows[i];
+        if (w.visible && !w.minimized &&
+            overlaps(pointer_rect, {w.x - 8, w.y - 6, w.w + 16, w.h + 18})) {
+            pointer_over_window = true;
+            break;
+        }
+    }
+    bool redraw_windows = state.redraw_windows || pointer_moved ||
+                          (clock_refresh && pointer_over_window) || state.previous_start ||
+                          state.start_open || state.previous_context_open || state.context_open;
+    bool redraw_pointer = pointer_moved || redraw_windows || state.pointer_y >= ty;
     if (redraw_windows) {
         for (int i = 0; i < state.previous_window_count; i++)
             restore_background(canvas, state.previous_windows[i]);
         state.previous_window_count = 0;
     }
-    if (state.previous_pointer_valid)
+    if (state.previous_pointer_valid && redraw_pointer)
         restore_background(canvas, state.previous_pointer);
+    if (pointer_moved)
+        restore_background(canvas, {state.pointer_x, state.pointer_y, 24, 24});
     if (state.previous_start)
-        restore_background(canvas, {start_x, ty - start_h - start_gap, start_w, start_h});
+        restore_background(canvas,
+                           {start_x - 4, ty - start_h - start_gap - 4, start_w + 8, start_h + 8});
     if (state.previous_context_open)
         restore_background(canvas, state.previous_context);
     if (first_frame)
@@ -524,13 +546,15 @@ void render() {
     draw_rect(sw - 86, ty + 8, 1, 36, 0x789bb789);
     draw_string_transparent(sw - 78, ty + 8, state.clock_text, ink);
     draw_string_transparent(sw - 78, ty + 27, state.date_text, ink);
-    if (state.cursor.pixels)
-        graphics_draw_texture(&state.cursor, {state.pointer_x, state.pointer_y, 24, 24});
-    else {
-        draw_line(state.pointer_x, state.pointer_y, state.pointer_x, state.pointer_y + 13,
-                  0x05080d);
-        draw_line(state.pointer_x + 1, state.pointer_y + 1, state.pointer_x + 7,
-                  state.pointer_y + 8, white);
+    if (redraw_pointer) {
+        if (state.cursor.pixels)
+            graphics_draw_texture(&state.cursor, {state.pointer_x, state.pointer_y, 24, 24});
+        else {
+            draw_line(state.pointer_x, state.pointer_y, state.pointer_x, state.pointer_y + 13,
+                      0x05080d);
+            draw_line(state.pointer_x + 1, state.pointer_y + 1, state.pointer_x + 7,
+                      state.pointer_y + 8, white);
+        }
     }
     state.previous_pointer = {state.pointer_x, state.pointer_y, 24, 24};
     state.previous_pointer_valid = true;
@@ -880,13 +904,15 @@ extern "C" void desktop_task(void *unused) {
         if (state.perf_enabled) {
             changed = true;
         }
+        bool clock_refresh = false;
         if (scheduler_ticks() - state.last_clock >= 100) {
             state.last_clock = scheduler_ticks();
             draw_clock();
+            clock_refresh = true;
             changed = true;
         }
         if (changed)
-            render();
+            render(clock_refresh);
         __asm__ volatile("sti; hlt");
     }
 }

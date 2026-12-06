@@ -23,13 +23,13 @@ make
 make run
 ```
 
-Use `make run-uefi` to boot through OVMF. The default ISO includes generated wallpaper/icons, PSF2 fonts, and the pinned timezone data in the read-only initramfs.
+Use `make run-uefi` to boot through OVMF. The target supports paired 2 MiB and 4 MiB code/variable-store images and copies the writable variable store before boot. The default ISO includes generated wallpaper/icons, PSF2 fonts, and the pinned timezone data in the read-only initramfs.
 
 ## Desktop
 
 The shell has an Aero Glass-inspired blue orb wallpaper, translucent taskbar, Start menu, desktop app icons, and a movable/resizable/focusable window stack (up to 16 windows). Boot presents a complete first frame; moving windows restores their full wallpaper and shadow footprints. Built-in kernel apps are File Explorer, Terminal, Settings, About DesktopOS, and System Information. The Explorer shows initramfs assets. Terminal supports `help`, `ls`, `cat <path>`, `about`, `mem`, and `uptime`. Settings cycles UTC, America/New_York, Europe/London, Asia/Ho_Chi_Minh, and Asia/Tokyo for the current boot; the bundled IANA database applies DST rules, and a working Aero/Classic theme toggle is available. Ctrl+Alt+T opens Terminal. Keyboard layout is US ASCII using native Set 2 scancodes.
 
-QEMU visual-validation captures are checked into [artifacts/screenshots](artifacts/screenshots): [first desktop frame](artifacts/screenshots/v0.3.0-01-first-desktop-frame.png), [first window drag](artifacts/screenshots/v0.3.0-02-window-drag-and-wallpaper-restore.png), [second window position](artifacts/screenshots/v0.3.0-03-window-drag-second-position.png), [terminal keyboard input](artifacts/screenshots/v0.3.0-04-terminal-keyboard-input.png), [desktop context menu](artifacts/screenshots/v0.3.0-05-mouse-context-menu.png), and [Start menu](artifacts/screenshots/v0.3.0-06-start-menu.png).
+QEMU visual-validation captures are checked into [artifacts/screenshots](artifacts/screenshots): [first desktop frame](artifacts/screenshots/v0.3.0-01-first-desktop-frame.png), [first window drag](artifacts/screenshots/v0.3.0-02-window-drag-and-wallpaper-restore.png), [second window position](artifacts/screenshots/v0.3.0-03-window-drag-second-position.png), [terminal keyboard input](artifacts/screenshots/v0.3.0-04-terminal-keyboard-input.png), [desktop context menu](artifacts/screenshots/v0.3.0-05-mouse-context-menu.png), [Start menu open](artifacts/screenshots/v0.3.0-06-start-menu.png) and closed ([clean repaint](artifacts/screenshots/v0.3.0-07-start-menu-closed.png)), plus [cursor over a window](artifacts/screenshots/v0.3.0-08-cursor-first-position.png), [held through a clock refresh](artifacts/screenshots/v0.3.0-09-cursor-stationary-after-clock.png), and [two cursor positions over wallpaper](artifacts/screenshots/v0.3.0-10-cursor-over-wallpaper.png) and [here](artifacts/screenshots/v0.3.0-11-cursor-second-wallpaper-position.png).
 
 ## Build and verification targets
 

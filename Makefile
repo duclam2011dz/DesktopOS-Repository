@@ -18,6 +18,9 @@ TZDATA_STAGE := $(BUILD)/tzdata-stage
 TZDATA_STAMP := $(BUILD)/tzdata-stage.stamp
 LIMINE := .tools/limine/install
 BOCHS ?= .tools/bochs-build/stable/bin/bochs
+OVMF_CODE ?= $(firstword $(wildcard /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/ovmf/OVMF_CODE.fd /usr/share/edk2/ovmf/OVMF_CODE.fd /usr/share/edk2/ovmf/OVMF_CODE_4M.fd))
+OVMF_VARS_NAME := $(patsubst OVMF_CODE%,OVMF_VARS%,$(notdir $(OVMF_CODE)))
+OVMF_VARS := $(dir $(OVMF_CODE))$(OVMF_VARS_NAME)
 CPPFLAGS := -I$(BUILD) -Iinclude -Ifs -I.tools/limine/limine-protocol/include
 CFLAGS_COMMON := -std=gnu17 -ffreestanding -fno-stack-protector -fno-omit-frame-pointer -fno-pic -fno-pie -m64 -mno-red-zone -mgeneral-regs-only -mcmodel=large -Wall -Wextra -Werror -O2 -g
 CXXFLAGS_COMMON := -std=gnu++20 -ffreestanding -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -fno-stack-protector -fno-omit-frame-pointer -fno-pic -fno-pie -m64 -mno-red-zone -mgeneral-regs-only -mcmodel=large -Wall -Wextra -Werror -O2 -g
@@ -97,8 +100,9 @@ $(BUILD)/SHA256SUMS: $(BUILD)/DesktopOS-v$(VERSION_NUMBER).iso
 run: $(BUILD)/desktopos.iso
 	qemu-system-x86_64 -M q35 -m 512M -cdrom $< -serial stdio -no-reboot
 run-uefi: $(BUILD)/desktopos.iso
-	@test -f /usr/share/OVMF/OVMF_CODE.fd || (echo 'Install ovmf to run UEFI mode' >&2; exit 1)
-	qemu-system-x86_64 -M q35 -m 512M -bios /usr/share/OVMF/OVMF_CODE.fd -cdrom $< -serial stdio -no-reboot
+	@test -f "$(OVMF_CODE)" -a -f "$(OVMF_VARS)" || (echo 'Install ovmf to run UEFI mode' >&2; exit 1)
+	cp "$(OVMF_VARS)" $(BUILD)/OVMF_VARS.fd
+	qemu-system-x86_64 -M q35 -m 512M -drive if=pflash,format=raw,unit=0,readonly=on,file="$(OVMF_CODE)" -drive if=pflash,format=raw,unit=1,file=$(BUILD)/OVMF_VARS.fd -cdrom $< -serial stdio -no-reboot
 debug: $(BUILD)/desktopos.iso
 	qemu-system-x86_64 -M q35 -m 512M -cdrom $< -serial stdio -S -s
 bochs: $(BUILD)/desktopos.iso
