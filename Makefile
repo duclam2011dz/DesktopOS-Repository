@@ -115,7 +115,7 @@ lint:
 	cppcheck --enable=warning,performance,portability --error-exitcode=1 --inline-suppr -I include kernel arch mm graphics drivers fs desktop include
 	clang-tidy kernel/string.c fs/vfs.c -- -std=gnu17 -Iinclude -Ifs
 	@for f in scripts/*.sh; do if [ -f "$$f" ]; then shellcheck "$$f" && shfmt -d "$$f"; fi; done
-analyze:
+analyze: $(VERSION_HEADER)
 	@set -e; for f in $(KERNEL_C); do $(CC) $(CPPFLAGS) $(CFLAGS_COMMON) -fanalyzer -fsyntax-only $$f; done
 check: version-check format-check lint analyze test assets iso
 	$(PYTHON) scripts/smoke.py
