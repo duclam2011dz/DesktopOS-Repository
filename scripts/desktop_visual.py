@@ -271,9 +271,12 @@ def main() -> None:
     qmp_socket = OUT / "desktop-visual-qmp.sock"
     log.unlink(missing_ok=True)
     qmp_socket.unlink(missing_ok=True)
-    qemu_command = ["qemu-system-x86_64", "-M", "q35", "-m", "512M"]
-    if os.environ.get("DESKTOPOS_TEST_RESOLUTION") == "1280x800":
-        qemu_command.extend(["-vga", "none", "-device", "VGA,edid=on,xres=1280,yres=800"])
+    try:
+        width, height = (int(dimension) for dimension in RESOLUTION.split("x", maxsplit=1))
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"invalid test resolution: {RESOLUTION}") from exc
+    qemu_command = ["qemu-system-x86_64", "-M", "q35", "-m", "512M",
+                    "-vga", "none", "-device", f"VGA,edid=on,xres={width},yres={height}"]
     qemu_command.extend(["-cdrom", str(ISO),
          "-display", "none", "-serial", f"file:{log}", "-monitor", "none",
          "-qmp", f"unix:{qmp_socket},server=on,wait=off", "-no-reboot", "-no-shutdown"])

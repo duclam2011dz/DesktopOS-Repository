@@ -8,6 +8,10 @@ On 2026-12-26, a fresh `make check` completed successfully on the current `main`
 
 The first exact-source Actions run (#14, commit `ef7dde8`) failed in the ASan/UBSan Terminal host suite: the fixture retained pointers to callback strings stored in `terminal_execute` stack buffers. The test fixture now copies callback strings into owned buffers. A follow-up local `make check` passed all stages on 2026-12-26, including all 15 host suites and emulator checks; TCG composition plus blur took 349.5 ms for 32 frames (10.9 ms/frame). Exact-source CI for the follow-up fix is pending.
 
+Actions run #15 on `4b3e5d0` passed all 15 sanitizer host suites, then found that QEMU's implicit VGA mode could be 1280x800 during the 1024x768 screenshot pass. `scripts/desktop_visual.py` now requests the selected EDID resolution explicitly for both supported modes. The 1024x768 and 1280x800 visual replays each passed locally after this adjustment; a fresh full `make check` and exact-source Actions run are pending.
+
+After making VGA sizing explicit, `make check` passed locally on 2026-12-26: format/static analysis, all 15 ASan/UBSan host suites, 3 AssetForge tests, 7 project Python tests, BIOS/UEFI, APIC/PIC input, ring-3 syscall/process-reuse smoke, screenshot/input replay at both resolutions, TCG performance, and Bochs. TCG composition plus blur took 439.9 ms for 32 frames (13.7 ms/frame), below the 100 ms/frame ceiling. The updated source still needs its exact-source Actions run.
+
 ### Implemented groundwork
 
 - Added a schema-1 app manifest with host validation and a bounded freestanding kernel parser. The parser rejects malformed primitives, duplicate recognized fields, unsafe paths, invalid capabilities, duplicate app IDs, and multiple autostart entries. Initramfs staging includes the manifest; the kernel resolves it through VFS. Desktop labels/icons and Explorer's installed-app section read manifest metadata. The About executable is now built/staged/launched from its manifest entry; Explorer, Terminal, Settings, and System Information still use kernel-rendered implementations.
