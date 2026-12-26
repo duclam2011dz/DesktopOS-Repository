@@ -11,6 +11,6 @@
 9. Work only on the `main` branch; never create or use another project branch.
 10. Update relevant documentation/specifications and `REPORT.md` with verified details after every implementation or deployment.
 11. Prefer project-local tools and dependencies, including `.venv`, before using or installing system packages.
-12. Update `README.md`, `CHANGELOG.md`, `ARCHITECTURE.md`, and `REPORT.md` for every release; do not publish a release until the required GitHub Actions CI workflow has passed for the exact release source.
+12. Update `README.md`, `CHANGELOG.md`, `ARCHITECTURE.md`, `RULES.md`, and `REPORT.md` with verified implementation and validation details for every release; do not publish a release until the required GitHub Actions CI workflow has passed for the exact release source.
 13. Treat an implementation as complete only when its approved behavior is implemented and the required tests pass; report partial work and failing release gates plainly.
 14. Do not advance `VERSION`, create a release tag, or publish while any approved release requirement or CI gate remains incomplete.

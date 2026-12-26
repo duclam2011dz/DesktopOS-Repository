@@ -7,7 +7,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BOCHS = Path(os.environ.get("BOCHS", ROOT / ".tools/bochs-build/stable/bin/bochs"))
-MARKER = b"DesktopOS v0.3.0 initialized"
+VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+MARKER = f"DesktopOS v{VERSION} initialized".encode("ascii")
 
 if __name__ == "__main__":
     if not BOCHS.exists():

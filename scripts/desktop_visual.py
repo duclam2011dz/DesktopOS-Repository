@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD_DIR = ROOT / os.environ.get("DESKTOPOS_BUILD_DIR", "build")
 ISO = BUILD_DIR / "desktopos.iso"
 OUT = ROOT / os.environ.get("DESKTOPOS_SCREENSHOT_OUTPUT", "build/visual-captures")
-BASELINES = ROOT / "artifacts/screenshots/v0.3.0-baseline"
+VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+BASELINES = ROOT / "artifacts/screenshots" / f"v{VERSION}-baseline"
 RESOLUTION = os.environ.get("DESKTOPOS_TEST_RESOLUTION", "1024x768")
 V04_BASELINES = ROOT / "artifacts/screenshots/v0.4.0-dev" / RESOLUTION
 UPDATE_BASELINES = os.environ.get("DESKTOPOS_CAPTURE_BASELINE") == "1"
@@ -77,15 +78,16 @@ def capture(stream, name: str, compare_baseline: bool = True) -> Image.Image:
         image.save(baseline, optimize=True)
     elif compare_baseline:
         if not baseline.is_file():
-            raise RuntimeError(f"missing v0.3 screenshot baseline: {baseline}")
+            raise RuntimeError(f"missing {BASELINES.name} screenshot baseline: {baseline}")
         with Image.open(baseline) as expected:
             expected = expected.convert("RGB")
             if image.size != expected.size:
                 raise RuntimeError(f"screenshot size changed for {name}: {image.size} != {expected.size}")
             delta = ImageChops.difference(image, expected)
+            mask_clock_text(delta)
             if delta.getbbox():
                 bounds = delta.getbbox()
-                raise RuntimeError(f"screenshot differs from v0.3 baseline {name} at {bounds}")
+                raise RuntimeError(f"screenshot differs from {BASELINES.name} {name} at {bounds}")
     return image
 
 
@@ -103,6 +105,7 @@ def capture_v04(stream, name: str) -> Image.Image:
         if image.size != expected.size:
             raise RuntimeError(f"v0.4 screenshot size changed for {name}: {image.size} != {expected.size}")
         difference = ImageChops.difference(image, expected)
+        mask_clock_text(difference)
         # HMP relative mouse motion can settle the software cursor on adjacent
         # pixels across boots. Cursor/trail behavior has separate pixel checks;
         # exclude only the current and baseline sprite footprints here.
@@ -113,6 +116,13 @@ def capture_v04(stream, name: str) -> Image.Image:
         if difference.getbbox():
             raise RuntimeError(f"screenshot differs from v0.4 baseline {name} at {difference.getbbox()}")
     return image
+
+
+def mask_clock_text(difference: Image.Image) -> None:
+    # The guest clock follows the host RTC, so its text changes between runs.
+    # Keep the taskbar surface and layout checked while ignoring only the text.
+    width, height = difference.size
+    difference.paste((0, 0, 0), (width - 86, height - 48, width - 3, height - 3))
 
 
 def compare_reference(name: str, image: Image.Image) -> None:
