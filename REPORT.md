@@ -20,6 +20,8 @@ Actions run #17 on `34974dc` passed the 1024x768 replay and its About lifecycle,
 
 With short QMP socket paths, `make check` passed locally on 2026-12-26: all formatting/static analysis, sanitizer host tests, Python/AssetForge tests, BIOS/UEFI boot, APIC/PIC input, ring-3 process/syscall smoke, screenshot/input replay at both resolutions including About close/reopen, TCG performance, and Bochs. TCG composition plus blur took 404.5 ms for 32 frames (12.6 ms/frame), below the 100 ms/frame ceiling. Exact-source Actions remains pending for this fix.
 
+GitHub Actions run #18 for commit `44933abb4d7cfa2dfcd6e8ee1d9fec16a9d924c1` passed its required `quality` job, including the complete `SKIP_BOCHS=1 make check` path, sanitizer host suite, both visual resolutions, and About lifecycle. The scheduled Bochs job was skipped for this push event; local `make check` ran Bochs and passed. This is development CI evidence; `VERSION` remains `0.3.0`, and no v0.4 tag or release exists.
+
 ### Implemented groundwork
 
 - Added a schema-1 app manifest with host validation and a bounded freestanding kernel parser. The parser rejects malformed primitives, duplicate recognized fields, unsafe paths, invalid capabilities, duplicate app IDs, and multiple autostart entries. Initramfs staging includes the manifest; the kernel resolves it through VFS. Desktop labels/icons and Explorer's installed-app section read manifest metadata. The About executable is now built/staged/launched from its manifest entry; Explorer, Terminal, Settings, and System Information still use kernel-rendered implementations.
