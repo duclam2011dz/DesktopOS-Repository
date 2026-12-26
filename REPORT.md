@@ -16,6 +16,10 @@ Actions run #16 on `6843a17` passed the host and input tests, and both main visu
 
 The shared QEMU mode fix passed a fresh local `make check` on 2026-12-26. All formatting/static analysis, sanitizer, Python/AssetForge, BIOS/UEFI, APIC/PIC, ring-3, two-resolution screenshot/input, performance, and Bochs gates passed. TCG composition plus blur took 420.5 ms for 32 frames (13.1 ms/frame), below the 100 ms/frame limit. Exact-source Actions for this final visual harness change remains pending.
 
+Actions run #17 on `34974dc` passed the 1024x768 replay and its About lifecycle, then QEMU exited before the 1280x800 replay because the long workspace path made the QMP Unix socket path exceed the platform limit. QMP sockets now use process-unique short paths under `/tmp`. The full 1280x800 replay, including About close/reopen, passed locally with the long screenshot output path; a fresh full check and Actions run are pending.
+
+With short QMP socket paths, `make check` passed locally on 2026-12-26: all formatting/static analysis, sanitizer host tests, Python/AssetForge tests, BIOS/UEFI boot, APIC/PIC input, ring-3 process/syscall smoke, screenshot/input replay at both resolutions including About close/reopen, TCG performance, and Bochs. TCG composition plus blur took 404.5 ms for 32 frames (12.6 ms/frame), below the 100 ms/frame ceiling. Exact-source Actions remains pending for this fix.
+
 ### Implemented groundwork
 
 - Added a schema-1 app manifest with host validation and a bounded freestanding kernel parser. The parser rejects malformed primitives, duplicate recognized fields, unsafe paths, invalid capabilities, duplicate app IDs, and multiple autostart entries. Initramfs staging includes the manifest; the kernel resolves it through VFS. Desktop labels/icons and Explorer's installed-app section read manifest metadata. The About executable is now built/staged/launched from its manifest entry; Explorer, Terminal, Settings, and System Information still use kernel-rendered implementations.

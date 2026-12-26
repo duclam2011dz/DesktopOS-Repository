@@ -198,10 +198,14 @@ def make_qemu_command(log: Path, qmp_socket: Path) -> list[str]:
             f"unix:{qmp_socket},server=on,wait=off", "-no-reboot", "-no-shutdown"]
 
 
+def make_qmp_socket(name: str) -> Path:
+    return Path("/tmp") / f"desktopos-{os.getpid()}-{name}.sock"
+
+
 def run_about_lifecycle() -> None:
     """Boot a clean guest and verify the manifest About ELF can close and relaunch."""
     log = OUT / "about-lifecycle-serial.log"
-    qmp_socket = OUT / "about-lifecycle-qmp.sock"
+    qmp_socket = make_qmp_socket("about")
     log.unlink(missing_ok=True)
     qmp_socket.unlink(missing_ok=True)
     qemu_command = make_qemu_command(log, qmp_socket)
@@ -274,7 +278,7 @@ def main() -> None:
     for old_shot in OUT.glob("v0.3.0-*.png"):
         old_shot.unlink()
     log = OUT / "desktop-visual-serial.log"
-    qmp_socket = OUT / "desktop-visual-qmp.sock"
+    qmp_socket = make_qmp_socket("visual")
     log.unlink(missing_ok=True)
     qmp_socket.unlink(missing_ok=True)
     qemu_command = make_qemu_command(log, qmp_socket)
