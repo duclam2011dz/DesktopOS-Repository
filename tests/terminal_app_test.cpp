@@ -4,9 +4,9 @@
 
 namespace {
 struct Fixture {
-    const char *outputs[8]{};
+    char outputs[8][128]{};
     size_t output_count = 0;
-    const char *logs[8]{};
+    char logs[8][128]{};
     size_t log_count = 0;
     uint64_t total_pages = 512;
     uint64_t free_pages = 128;
@@ -14,10 +14,16 @@ struct Fixture {
     uint64_t ticks = 731;
 };
 
+void copy_text(char *destination, const char *source) {
+    const size_t length = std::strlen(source);
+    assert(length < 128);
+    std::memcpy(destination, source, length + 1);
+}
+
 void write_line(void *context, const char *line) {
     auto *fixture = static_cast<Fixture *>(context);
     if (fixture->output_count < 8)
-        fixture->outputs[fixture->output_count++] = line;
+        copy_text(fixture->outputs[fixture->output_count++], line);
 }
 
 void list_root(void *context, desktopos::apps::TerminalEmitLine emit, void *emit_context) {
@@ -47,7 +53,7 @@ uint64_t uptime(void *context) { return static_cast<Fixture *>(context)->ticks; 
 void log_command(void *context, const char *command, size_t) {
     auto *fixture = static_cast<Fixture *>(context);
     if (fixture->log_count < 8)
-        fixture->logs[fixture->log_count++] = command;
+        copy_text(fixture->logs[fixture->log_count++], command);
     else
         fixture->log_count++;
 }
