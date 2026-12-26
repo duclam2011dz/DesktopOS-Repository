@@ -12,6 +12,10 @@ Actions run #15 on `4b3e5d0` passed all 15 sanitizer host suites, then found tha
 
 After making VGA sizing explicit, `make check` passed locally on 2026-12-26: format/static analysis, all 15 ASan/UBSan host suites, 3 AssetForge tests, 7 project Python tests, BIOS/UEFI, APIC/PIC input, ring-3 syscall/process-reuse smoke, screenshot/input replay at both resolutions, TCG performance, and Bochs. TCG composition plus blur took 439.9 ms for 32 frames (13.7 ms/frame), below the 100 ms/frame ceiling. The updated source still needs its exact-source Actions run.
 
+Actions run #16 on `6843a17` passed the host and input tests, and both main visual replays, but found the separate About lifecycle QEMU guest still used its implicit VGA mode. The visual harness now shares one explicit-resolution QEMU command builder between the main replay and About lifecycle guest. Both complete local visual replays, including About close/reopen, passed at 1024x768 and 1280x800 after this change; full validation and exact-source Actions are pending.
+
+The shared QEMU mode fix passed a fresh local `make check` on 2026-12-26. All formatting/static analysis, sanitizer, Python/AssetForge, BIOS/UEFI, APIC/PIC, ring-3, two-resolution screenshot/input, performance, and Bochs gates passed. TCG composition plus blur took 420.5 ms for 32 frames (13.1 ms/frame), below the 100 ms/frame limit. Exact-source Actions for this final visual harness change remains pending.
+
 ### Implemented groundwork
 
 - Added a schema-1 app manifest with host validation and a bounded freestanding kernel parser. The parser rejects malformed primitives, duplicate recognized fields, unsafe paths, invalid capabilities, duplicate app IDs, and multiple autostart entries. Initramfs staging includes the manifest; the kernel resolves it through VFS. Desktop labels/icons and Explorer's installed-app section read manifest metadata. The About executable is now built/staged/launched from its manifest entry; Explorer, Terminal, Settings, and System Information still use kernel-rendered implementations.

@@ -187,18 +187,24 @@ def cursor_origin(image: Image.Image) -> tuple[int, int]:
     raise RuntimeError("software cursor sprite was not found in QEMU screenshot")
 
 
+def make_qemu_command(log: Path, qmp_socket: Path) -> list[str]:
+    try:
+        width, height = (int(dimension) for dimension in RESOLUTION.split("x", maxsplit=1))
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"invalid test resolution: {RESOLUTION}") from exc
+    return ["qemu-system-x86_64", "-M", "q35", "-m", "512M", "-vga", "none",
+            "-device", f"VGA,edid=on,xres={width},yres={height}", "-cdrom", str(ISO),
+            "-display", "none", "-serial", f"file:{log}", "-monitor", "none", "-qmp",
+            f"unix:{qmp_socket},server=on,wait=off", "-no-reboot", "-no-shutdown"]
+
+
 def run_about_lifecycle() -> None:
     """Boot a clean guest and verify the manifest About ELF can close and relaunch."""
     log = OUT / "about-lifecycle-serial.log"
     qmp_socket = OUT / "about-lifecycle-qmp.sock"
     log.unlink(missing_ok=True)
     qmp_socket.unlink(missing_ok=True)
-    qemu_command = ["qemu-system-x86_64", "-M", "q35", "-m", "512M"]
-    if os.environ.get("DESKTOPOS_TEST_RESOLUTION") == "1280x800":
-        qemu_command.extend(["-vga", "none", "-device", "VGA,edid=on,xres=1280,yres=800"])
-    qemu_command.extend(["-cdrom", str(ISO), "-display", "none", "-serial", f"file:{log}",
-                         "-monitor", "none", "-qmp", f"unix:{qmp_socket},server=on,wait=off",
-                         "-no-reboot", "-no-shutdown"])
+    qemu_command = make_qemu_command(log, qmp_socket)
     proc = subprocess.Popen(
         qemu_command,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -271,15 +277,7 @@ def main() -> None:
     qmp_socket = OUT / "desktop-visual-qmp.sock"
     log.unlink(missing_ok=True)
     qmp_socket.unlink(missing_ok=True)
-    try:
-        width, height = (int(dimension) for dimension in RESOLUTION.split("x", maxsplit=1))
-    except (TypeError, ValueError) as exc:
-        raise RuntimeError(f"invalid test resolution: {RESOLUTION}") from exc
-    qemu_command = ["qemu-system-x86_64", "-M", "q35", "-m", "512M",
-                    "-vga", "none", "-device", f"VGA,edid=on,xres={width},yres={height}"]
-    qemu_command.extend(["-cdrom", str(ISO),
-         "-display", "none", "-serial", f"file:{log}", "-monitor", "none",
-         "-qmp", f"unix:{qmp_socket},server=on,wait=off", "-no-reboot", "-no-shutdown"])
+    qemu_command = make_qemu_command(log, qmp_socket)
     proc = subprocess.Popen(
         qemu_command,
         stdout=subprocess.DEVNULL,
