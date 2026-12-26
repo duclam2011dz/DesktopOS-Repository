@@ -1,9 +1,12 @@
 #include "../fs/vfs.h"
 #include "../fs/vfs_internal.h"
+#include <desktopos/abi.h>
+#include <kernel/apps.h>
 #include <kernel/graphics.h>
 #include <kernel/input.h>
 #include <kernel/log.h>
 #include <kernel/memory.h>
+#include <kernel/process.h>
 #include <kernel/string.h>
 #include <kernel/time.h>
 #include <kernel/util.h>
@@ -46,6 +49,28 @@ bool rtc_read_utc(int64_t *epoch_seconds) {
 
 void setUp(void) {}
 void tearDown(void) {}
+
+static void test_shared_userspace_abi_contract(void) {
+    TEST_ASSERT_EQUAL_UINT32(0, DESKTOPOS_SYS_EXIT);
+    TEST_ASSERT_EQUAL_UINT32(1, DESKTOPOS_SYS_WRITE);
+    TEST_ASSERT_EQUAL_UINT32(2, DESKTOPOS_SYS_GETPID);
+    TEST_ASSERT_EQUAL_UINT32(3, DESKTOPOS_SYS_YIELD);
+    TEST_ASSERT_EQUAL_UINT32(4, DESKTOPOS_SYS_VFS_READ);
+    TEST_ASSERT_EQUAL_UINT32(5, DESKTOPOS_SYS_GUI_SUBMIT);
+    TEST_ASSERT_EQUAL_UINT32(6, DESKTOPOS_SYS_EVENT_POLL);
+    TEST_ASSERT_EQUAL_UINT32(16, DESKTOPOS_GUI_MAX_COMMANDS);
+    TEST_ASSERT_EQUAL_UINT32(48, DESKTOPOS_GUI_TEXT_BYTES);
+    TEST_ASSERT_EQUAL_UINT32(72, sizeof(desktopos_gui_command_t));
+    TEST_ASSERT_EQUAL_UINT32(256, DESKTOPOS_SYS_MAX_WRITE);
+    TEST_ASSERT_EQUAL_UINT32(256, DESKTOPOS_SYS_MAX_VFS_READ);
+    TEST_ASSERT_EQUAL_UINT32(128, DESKTOPOS_SYS_MAX_PATH);
+    TEST_ASSERT_EQUAL_UINT32(16, sizeof(desktopos_syscall_result_t));
+    TEST_ASSERT_EQUAL_UINT32(13, DESKTOPOS_EACCES);
+    TEST_ASSERT_EQUAL_UINT32(2, DESKTOPOS_ENOENT);
+    TEST_ASSERT_EQUAL_UINT32(14, DESKTOPOS_EFAULT);
+    TEST_ASSERT_EQUAL_UINT32(22, DESKTOPOS_EINVAL);
+    TEST_ASSERT_EQUAL_UINT32(38, DESKTOPOS_ENOSYS);
+}
 
 static void test_string_functions(void) {
     char a[16];
@@ -128,6 +153,271 @@ static void test_vmm_map_translate_unmap(void) {
     TEST_ASSERT_EQUAL_HEX64(0x90000, physical);
     TEST_ASSERT_EQUAL_UINT32(before_unmap, pmm_free_pages());
     TEST_ASSERT_FALSE(vmm_translate(0x400000, &physical, &flags));
+}
+
+static void test_vmm_process_address_space(void) {
+    const pmm_range_t range = {0, sizeof(test_pages), true};
+    pmm_init_ranges(&range, 1);
+    memset(test_pages, 0, sizeof(test_pages));
+    memset(test_root, 0, sizeof(test_root));
+    extern void vmm_test_set_root(uint64_t * root);
+    vmm_test_set_root(test_root);
+    vmm_space_t space = {0};
+    TEST_ASSERT_TRUE(vmm_space_create(&space));
+    uint64_t page = pmm_alloc_page();
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, page);
+    TEST_ASSERT_TRUE(vmm_space_map(&space, 0x400000, page, 7));
+    uint64_t physical = 0, flags = 0;
+    TEST_ASSERT_TRUE(vmm_space_translate(&space, 0x40007b, &physical, &flags));
+    TEST_ASSERT_EQUAL_HEX64(page + 0x7b, physical);
+    TEST_ASSERT_EQUAL_HEX64(7, flags & 7);
+    TEST_ASSERT_FALSE(vmm_space_map(&space, 0x400000, page, 7));
+    TEST_ASSERT_FALSE(vmm_space_map(&space, 0x800000000000ULL, page, 7));
+    TEST_ASSERT_TRUE(vmm_space_unmap(&space, 0x400000, &physical, &flags));
+    TEST_ASSERT_EQUAL_HEX64(page, physical);
+    pmm_free_page(page);
+    vmm_space_destroy(&space);
+    TEST_ASSERT_EQUAL_UINT64(0, space.root_physical);
+}
+
+static void test_manifest_parser_and_entry_rejection(void) {
+    static const char manifest[] =
+        "{\"schema_version\":1,\"apps\":["
+        "{\"id\":\"about\",\"name\":\"About DesktopOS\","
+        "\"executable\":\"/usr/bin/about.elf\",\"icon\":\"/icons/about.rgba\","
+        "\"category\":\"system\",\"capabilities\":[\"gui\",\"system.info\",\"log.write\"],"
+        "\"autostart\":true},"
+        "{\"id\":\"bad\",\"name\":\"Bad\",\"executable\":\"/../kernel\","
+        "\"icon\":\"/icons/bad.rgba\",\"category\":\"system\","
+        "\"capabilities\":[\"kernel.raw-io\"],\"autostart\":false}],"
+        "\"start_menu\":[{\"id\":\"my-files\",\"label\":\"MY FILES\","
+        "\"app_id\":\"about\"}]}";
+    app_registry_t registry;
+    TEST_ASSERT_TRUE(app_manifest_load(manifest, sizeof(manifest) - 1, &registry));
+    TEST_ASSERT_EQUAL_UINT64(1, registry.count);
+    TEST_ASSERT_EQUAL_STRING("about", registry.entries[0].id);
+    TEST_ASSERT_EQUAL_PTR(&registry.entries[0], app_registry_find(&registry, "about"));
+    TEST_ASSERT_NULL(app_registry_find(&registry, "terminal"));
+    TEST_ASSERT_EQUAL_STRING("About DesktopOS", registry.entries[0].name);
+    TEST_ASSERT_TRUE(registry.entries[0].autostart);
+    TEST_ASSERT_EQUAL_HEX32(APP_CAP_GUI | APP_CAP_SYSTEM_INFO | APP_CAP_LOG_WRITE,
+                            registry.entries[0].capabilities);
+    TEST_ASSERT_EQUAL_UINT64(1, registry.start_item_count);
+    TEST_ASSERT_EQUAL_STRING("my-files", registry.start_items[0].id);
+    TEST_ASSERT_EQUAL_STRING("about", registry.start_items[0].app_id);
+    TEST_ASSERT_EQUAL_PTR(&registry.entries[0], app_registry_start_target(&registry, 0));
+    TEST_ASSERT_NULL(app_registry_start_target(&registry, 1));
+    TEST_ASSERT_NULL(app_registry_start_target(NULL, 0));
+    static const char bad_shortcut_target[] =
+        "{\"schema_version\":1,\"apps\":["
+        "{\"id\":\"about\",\"name\":\"About\",\"executable\":\"/about.elf\","
+        "\"icon\":\"/about.rgba\",\"category\":\"system\","
+        "\"capabilities\":[\"gui\"],\"autostart\":false}],"
+        "\"start_menu\":[{\"id\":\"open-missing\",\"label\":\"MISSING\","
+        "\"app_id\":\"missing\"}]}";
+    TEST_ASSERT_FALSE(
+        app_manifest_load(bad_shortcut_target, sizeof(bad_shortcut_target) - 1, &registry));
+    static const char invalid_shortcut_label[] =
+        "{\"schema_version\":1,\"apps\":["
+        "{\"id\":\"about\",\"name\":\"About\",\"executable\":\"/about.elf\","
+        "\"icon\":\"/about.rgba\",\"category\":\"system\","
+        "\"capabilities\":[\"gui\"],\"autostart\":false}],"
+        "\"start_menu\":[{\"id\":\"bad-label\",\"label\":\"BAD\\nLABEL\","
+        "\"app_id\":\"about\"}]}";
+    TEST_ASSERT_FALSE(
+        app_manifest_load(invalid_shortcut_label, sizeof(invalid_shortcut_label) - 1, &registry));
+    static const char bad_version[] = "{\"schema_version\":2,\"apps\":[]}";
+    TEST_ASSERT_FALSE(app_manifest_load(bad_version, sizeof(bad_version) - 1, &registry));
+    static const char duplicate_version[] =
+        "{\"schema_version\":1,\"schema_version\":1,\"apps\":[{}]}";
+    TEST_ASSERT_FALSE(
+        app_manifest_load(duplicate_version, sizeof(duplicate_version) - 1, &registry));
+    static const char invalid_primitive[] = "{\"schema_version\":1,\"extra\":truth,\"apps\":[]}";
+    TEST_ASSERT_FALSE(
+        app_manifest_load(invalid_primitive, sizeof(invalid_primitive) - 1, &registry));
+}
+
+static void test_process_address_space_registry(void) {
+    const pmm_range_t range = {0, sizeof(test_pages), true};
+    pmm_init_ranges(&range, 1);
+    memset(test_pages, 0, sizeof(test_pages));
+    memset(test_root, 0, sizeof(test_root));
+    extern void vmm_test_set_root(uint64_t * root);
+    vmm_test_set_root(test_root);
+    process_init();
+    process_t *created[PROCESS_MAX];
+    for (size_t i = 0; i < PROCESS_MAX; i++) {
+        created[i] = process_create();
+        TEST_ASSERT_NOT_NULL(created[i]);
+        TEST_ASSERT_TRUE(created[i]->allocated);
+        TEST_ASSERT_NOT_EQUAL_UINT64(0, created[i]->pid);
+        TEST_ASSERT_EQUAL_PTR(created[i], process_find(created[i]->pid));
+    }
+    TEST_ASSERT_NULL(process_create());
+    TEST_ASSERT_EQUAL_UINT64(PROCESS_MAX, process_count());
+    TEST_ASSERT_FALSE(process_destroy((process_t *)(uintptr_t)1));
+    uint64_t removed_pid = created[3]->pid;
+    TEST_ASSERT_TRUE(process_destroy(created[3]));
+    TEST_ASSERT_NULL(process_find(removed_pid));
+    process_t *replacement = process_create();
+    TEST_ASSERT_NOT_NULL(replacement);
+    TEST_ASSERT_NOT_EQUAL_UINT64(removed_pid, replacement->pid);
+    TEST_ASSERT_EQUAL_UINT64(PROCESS_MAX, process_count());
+    for (size_t i = 0; i < PROCESS_MAX; i++)
+        if (created[i] != created[3])
+            TEST_ASSERT_TRUE(process_destroy(created[i]));
+    TEST_ASSERT_TRUE(process_destroy(replacement));
+    TEST_ASSERT_EQUAL_UINT64(0, process_count());
+}
+
+static void test_process_gui_command_validation_and_copy(void) {
+    const pmm_range_t range = {0, sizeof(test_pages), true};
+    pmm_init_ranges(&range, 1);
+    memset(test_pages, 0, sizeof(test_pages));
+    memset(test_root, 0, sizeof(test_root));
+    extern void vmm_test_set_root(uint64_t * root);
+    vmm_test_set_root(test_root);
+    process_init();
+    process_t *process = process_create();
+    TEST_ASSERT_NOT_NULL(process);
+    process->capabilities = APP_CAP_GUI;
+    process->app_slot = 2;
+    desktopos_gui_command_t commands[2] = {
+        {.type = DESKTOPOS_GUI_FILL_RECT,
+         .x = 4,
+         .y = 8,
+         .width = 20,
+         .height = 10,
+         .color = 0xff00ff00},
+        {.type = DESKTOPOS_GUI_DRAW_TEXT, .x = 5, .y = 22, .color = 0xffffffff, .text = "hello"},
+    };
+    TEST_ASSERT_TRUE(process_gui_submit(process, commands, 2));
+    TEST_ASSERT_TRUE(process_gui_frame_pending());
+    desktopos_gui_command_t copied[DESKTOPOS_GUI_MAX_COMMANDS] = {0};
+    TEST_ASSERT_EQUAL_UINT32(2, process_gui_frame_copy(2, copied, DESKTOPOS_GUI_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_UINT32(DESKTOPOS_GUI_FILL_RECT, copied[0].type);
+    TEST_ASSERT_EQUAL_INT32(20, copied[0].width);
+    TEST_ASSERT_EQUAL_STRING("hello", copied[1].text);
+    TEST_ASSERT_FALSE(process_gui_frame_pending());
+    commands[0].type = 99;
+    TEST_ASSERT_FALSE(process_gui_submit(process, commands, 1));
+    commands[0] = (desktopos_gui_command_t){.type = DESKTOPOS_GUI_DRAW_TEXT};
+    memset(commands[0].text, 'x', sizeof(commands[0].text));
+    TEST_ASSERT_FALSE(process_gui_submit(process, commands, 1));
+    process->capabilities = 0;
+    TEST_ASSERT_FALSE(process_gui_submit(process, copied, 1));
+    process->capabilities = APP_CAP_GUI;
+    process->app_slot = UINT8_MAX;
+    TEST_ASSERT_FALSE(process_gui_submit(process, copied, 1));
+    process->app_slot = 2;
+    TEST_ASSERT_FALSE(process_gui_submit(process, copied, DESKTOPOS_GUI_MAX_COMMANDS + 1));
+    TEST_ASSERT_TRUE(process_destroy(process));
+}
+
+static void test_process_input_event_queue_isolated_and_bounded(void) {
+    const pmm_range_t range = {0, sizeof(test_pages), true};
+    pmm_init_ranges(&range, 1);
+    memset(test_pages, 0, sizeof(test_pages));
+    memset(test_root, 0, sizeof(test_root));
+    extern void vmm_test_set_root(uint64_t * root);
+    vmm_test_set_root(test_root);
+    process_init();
+    process_t *process = process_create();
+    TEST_ASSERT_NOT_NULL(process);
+    process->app_slot = 4;
+    process->capabilities = APP_CAP_EVENTS;
+    desktopos_event_t event = {.type = DESKTOPOS_EVENT_KEYBOARD, .a = 1, .b = 'a', .d = 1};
+    for (size_t i = 0; i < DESKTOPOS_EVENT_QUEUE_CAPACITY; i++) {
+        event.b = (int32_t)i;
+        TEST_ASSERT_TRUE(process_event_push(4, &event));
+    }
+    TEST_ASSERT_FALSE(process_event_push(4, &event));
+    desktopos_event_t output[DESKTOPOS_SYS_MAX_EVENTS];
+    for (size_t batch = 0; batch < DESKTOPOS_EVENT_QUEUE_CAPACITY / DESKTOPOS_SYS_MAX_EVENTS;
+         batch++) {
+        TEST_ASSERT_EQUAL_UINT32(DESKTOPOS_SYS_MAX_EVENTS,
+                                 process_event_read(process, output, DESKTOPOS_SYS_MAX_EVENTS));
+        for (size_t i = 0; i < DESKTOPOS_SYS_MAX_EVENTS; i++)
+            TEST_ASSERT_EQUAL_INT32((int32_t)(batch * DESKTOPOS_SYS_MAX_EVENTS + i), output[i].b);
+    }
+    TEST_ASSERT_EQUAL_UINT32(0, process_event_read(process, output, DESKTOPOS_SYS_MAX_EVENTS));
+    process->capabilities = 0;
+    TEST_ASSERT_FALSE(process_event_push(4, &event));
+    process->capabilities = APP_CAP_EVENTS;
+    process->app_slot = UINT8_MAX;
+    TEST_ASSERT_FALSE(process_event_push(4, &event));
+    TEST_ASSERT_TRUE(process_destroy(process));
+}
+
+struct test_elf_header {
+    uint8_t ident[16];
+    uint16_t type, machine;
+    uint32_t version;
+    uint64_t entry, phoff, shoff;
+    uint32_t flags;
+    uint16_t ehsize, phentsize, phnum, shentsize, shnum, shstrndx;
+} PACKED;
+struct test_elf_program_header {
+    uint32_t type, flags;
+    uint64_t offset, vaddr, paddr, filesz, memsz, align;
+} PACKED;
+
+static void test_process_loads_bounded_elf64_image(void) {
+    uint8_t elf[0x1008] = {0};
+    struct test_elf_header *header = (struct test_elf_header *)elf;
+    memcpy(header->ident,
+           "\x7f"
+           "ELF",
+           4);
+    header->ident[4] = 2;
+    header->ident[5] = 1;
+    header->ident[6] = 1;
+    header->type = 2;
+    header->machine = 62;
+    header->version = 1;
+    header->entry = 0x400000;
+    header->phoff = sizeof(*header);
+    header->ehsize = sizeof(*header);
+    header->phentsize = sizeof(struct test_elf_program_header);
+    header->phnum = 1;
+    struct test_elf_program_header *program =
+        (struct test_elf_program_header *)(elf + header->phoff);
+    *program = (struct test_elf_program_header){.type = 1,
+                                                .flags = 5,
+                                                .offset = 0x1000,
+                                                .vaddr = 0x400000,
+                                                .filesz = 8,
+                                                .memsz = 32,
+                                                .align = 0x1000};
+    memcpy(elf + 0x1000, "ring3-ok", 8);
+
+    const pmm_range_t range = {0, sizeof(test_pages), true};
+    pmm_init_ranges(&range, 1);
+    memset(test_pages, 0, sizeof(test_pages));
+    memset(test_root, 0, sizeof(test_root));
+    extern void vmm_test_set_root(uint64_t * root);
+    vmm_test_set_root(test_root);
+    process_init();
+    uint64_t free_before = pmm_free_pages();
+    const vfs_node_t node = {
+        .name = "test.elf", .type = VFS_FILE, .size = sizeof(elf), .data = elf};
+    process_t *process = 0;
+    TEST_ASSERT_TRUE(process_load_elf(&node, &process));
+    TEST_ASSERT_NOT_NULL(process);
+    TEST_ASSERT_EQUAL_HEX64(0x400000, process->entry);
+    TEST_ASSERT_EQUAL_UINT32(17, process->page_count);
+    char entry_bytes[8] = {0};
+    TEST_ASSERT_TRUE(process_copy_from_user(process, entry_bytes, 0x400000, sizeof(entry_bytes)));
+    TEST_ASSERT_EQUAL_MEMORY("ring3-ok", entry_bytes, sizeof(entry_bytes));
+    TEST_ASSERT_FALSE(process_copy_to_user(process, 0x400000, "bad", 3));
+    uint64_t stack_string = process->user_stack - 8;
+    TEST_ASSERT_TRUE(process_copy_to_user(process, stack_string, "user", 5));
+    memset(entry_bytes, 0, sizeof(entry_bytes));
+    TEST_ASSERT_TRUE(process_copy_from_user(process, entry_bytes, stack_string, 5));
+    TEST_ASSERT_EQUAL_MEMORY("user", entry_bytes, 5);
+    TEST_ASSERT_FALSE(process_copy_from_user(process, entry_bytes, 0x500000, sizeof(entry_bytes)));
+    TEST_ASSERT_TRUE(process_destroy(process));
+    TEST_ASSERT_EQUAL_UINT64(free_before, pmm_free_pages());
 }
 
 static void test_input_decode_and_overflow_resync(void) {
@@ -388,11 +678,18 @@ static void test_initramfs_and_vfs_paths(void) {
 
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_shared_userspace_abi_contract);
     RUN_TEST(test_string_functions);
     RUN_TEST(test_logger_formatter_bounds_and_types);
     RUN_TEST(test_heap_request_size_overflow);
     RUN_TEST(test_pmm_reserved_pages_and_double_free);
     RUN_TEST(test_vmm_map_translate_unmap);
+    RUN_TEST(test_vmm_process_address_space);
+    RUN_TEST(test_manifest_parser_and_entry_rejection);
+    RUN_TEST(test_process_address_space_registry);
+    RUN_TEST(test_process_gui_command_validation_and_copy);
+    RUN_TEST(test_process_input_event_queue_isolated_and_bounded);
+    RUN_TEST(test_process_loads_bounded_elf64_image);
     RUN_TEST(test_input_decode_and_overflow_resync);
     RUN_TEST(test_tzif_transition_and_timezone_conversion);
     RUN_TEST(test_surface_alpha_blur_clipping_and_dirty_rects);

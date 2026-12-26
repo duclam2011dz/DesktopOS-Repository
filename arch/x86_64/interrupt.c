@@ -3,6 +3,7 @@
 #include <kernel/log.h>
 #include <kernel/scheduler.h>
 #include <kernel/symbols.h>
+#include <kernel/syscall.h>
 #include <kernel/types.h>
 
 struct interrupt_frame {
@@ -29,12 +30,21 @@ void *scheduler_switch_frame(void *);
 bool ioapic_active(void);
 void *interrupt_dispatch(struct interrupt_frame *f) {
     if (f->vector < 32) {
+        if (f->cs & 3) {
+            process_t *process = scheduler_current_process();
+            klogf(LOG_ERROR, "user process %u fault vector=%u error=%x RIP=%p",
+                  process ? (unsigned)process->pid : 0, (unsigned)f->vector, (unsigned)f->error,
+                  (void *)f->rip);
+            thread_exit();
+        }
         klogf(LOG_FATAL, "exception vector=%u error=%x RIP=%p <%s> CS=%x flags=%x",
               (unsigned)f->vector, (unsigned)f->error, (void *)f->rip, symbol_lookup(f->rip),
               (unsigned)f->cs, (unsigned)f->rflags);
         graphics_emergency_text("DesktopOS: CPU exception", 0xff0000);
         panic("CPU exception");
     }
+    if (f->vector == 128)
+        return syscall_dispatch_frame(f);
     if (f->vector == 48)
         return scheduler_switch_frame(f);
     if (f->vector == 32) {

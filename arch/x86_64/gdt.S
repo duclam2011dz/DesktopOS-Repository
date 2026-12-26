@@ -11,5 +11,7 @@ gdt_load:
     movw %ax,%ds
     movw %ax,%es
     movw %ax,%ss
+    movw $0x28,%ax
+    ltr %ax
     ret
 .section .note.GNU-stack,"",@progbits

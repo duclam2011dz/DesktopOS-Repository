@@ -22,16 +22,27 @@ OVMF_CODE ?= $(firstword $(wildcard /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF
 OVMF_VARS_NAME := $(patsubst OVMF_CODE%,OVMF_VARS%,$(notdir $(OVMF_CODE)))
 OVMF_VARS := $(dir $(OVMF_CODE))$(OVMF_VARS_NAME)
 CPPFLAGS := -I$(BUILD) -Iinclude -Ifs -I.tools/limine/limine-protocol/include
+VISUAL_TEST ?= 0
+ifeq ($(VISUAL_TEST),1)
+CPPFLAGS += -DDESKTOPOS_VISUAL_TEST=1
+endif
+USER_TEST ?= 0
+ifeq ($(USER_TEST),1)
+CPPFLAGS += -DDESKTOPOS_USER_TEST=1
+USER_TEST_DEP := $(BUILD)/userspace/ring3-test.elf
+endif
+USER_APP_NAMES := $(basename $(notdir $(shell find userspace/apps -type f -name '*.c' ! -name 'ring3_test.c' -print 2>/dev/null | sort)))
+USER_APP_ELFS := $(addprefix $(BUILD)/userspace/,$(addsuffix .elf,$(USER_APP_NAMES)))
 CFLAGS_COMMON := -std=gnu17 -ffreestanding -fno-stack-protector -fno-omit-frame-pointer -fno-pic -fno-pie -m64 -mno-red-zone -mgeneral-regs-only -mcmodel=large -Wall -Wextra -Werror -O2 -g
 CXXFLAGS_COMMON := -std=gnu++20 -ffreestanding -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -fno-stack-protector -fno-omit-frame-pointer -fno-pic -fno-pie -m64 -mno-red-zone -mgeneral-regs-only -mcmodel=large -Wall -Wextra -Werror -O2 -g
 KERNEL_DIRS := kernel arch/x86_64 mm graphics drivers fs gui apps desktop
 KERNEL_C := $(shell find $(KERNEL_DIRS) -type f -name '*.c' -print 2>/dev/null | sort)
 KERNEL_CPP := $(shell find gui apps desktop -type f -name '*.cpp' -print 2>/dev/null | sort)
-KERNEL_S := arch/x86_64/boot.S arch/x86_64/interrupts.S arch/x86_64/gdt.S graphics/font.S
+KERNEL_S := arch/x86_64/boot.S arch/x86_64/interrupts.S arch/x86_64/gdt.S arch/x86_64/syscall.S graphics/font.S
 OBJECTS := $(patsubst %.c,$(BUILD)/%.o,$(KERNEL_C)) $(patsubst %.cpp,$(BUILD)/%.o,$(KERNEL_CPP)) $(patsubst %.S,$(BUILD)/asm/%.o,$(KERNEL_S))
 DEPENDENCIES := $(OBJECTS:.o=.d)
 
-.PHONY: all iso release release-iso run run-uefi debug test lint analyze format-check check bochs precommit assets version-check clean
+.PHONY: all iso release release-iso run run-uefi debug test lint analyze format-check check bochs precommit assets version-check clean user-smoke
 all: iso
 
 $(VERSION_HEADER): VERSION
@@ -48,6 +59,23 @@ $(BUILD)/asm/%.o: %.S $(VERSION_HEADER)
 	@mkdir -p $(dir $@)
 	$(AS) $(CPPFLAGS) -m64 -ffreestanding -fno-pic -fno-pie -MMD -MP -MF $(@:.o=.d) -c $< -o $@
 
+$(BUILD)/userspace/runtime.o: userspace/runtime.S
+	@mkdir -p $(dir $@)
+	$(AS) -m64 -ffreestanding -fno-pic -fno-pie -c $< -o $@
+
+$(BUILD)/userspace/ring3-test.elf: userspace/apps/ring3_test.c $(BUILD)/userspace/runtime.o userspace/include/desktopos/syscall.h include/desktopos/abi.h userspace/linker.ld
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu17 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -m64 -mno-red-zone -mgeneral-regs-only -mcmodel=small -Wall -Wextra -Werror -O2 -Iuserspace/include -Iinclude -c userspace/apps/ring3_test.c -o $(BUILD)/userspace/ring3_test.o
+	$(LD) -nostdlib -z noexecstack -z max-page-size=0x1000 -T userspace/linker.ld -o $@ $(BUILD)/userspace/runtime.o $(BUILD)/userspace/ring3_test.o
+
+$(BUILD)/userspace/%.elf: userspace/apps/%.c $(BUILD)/userspace/runtime.o userspace/include/desktopos/syscall.h include/desktopos/abi.h $(VERSION_HEADER) userspace/linker.ld
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu17 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -m64 -mno-red-zone -mgeneral-regs-only -mcmodel=small -Wall -Wextra -Werror -O2 -I$(BUILD) -Iuserspace/include -Iinclude -c $< -o $(BUILD)/userspace/$*.o
+	$(LD) -nostdlib -z noexecstack -z max-page-size=0x1000 -T userspace/linker.ld -o $@ $(BUILD)/userspace/runtime.o $(BUILD)/userspace/$*.o
+
+.PHONY: user-elf
+user-elf: $(BUILD)/userspace/ring3-test.elf
+
 -include $(DEPENDENCIES)
 
 $(BUILD)/desktopos.elf: $(OBJECTS) linker.ld
@@ -59,10 +87,21 @@ $(BUILD)/desktopos.release.elf: $(BUILD)/desktopos.elf
 $(BUILD)/initramfs.cpio: $(shell find initramfs -type f)
 	@mkdir -p $(BUILD)
 	@rm -rf $(BUILD)/initramfs-root
-	@mkdir -p $(BUILD)/initramfs-root/usr/share/desktopos/assets $(BUILD)/initramfs-root/usr/share/zoneinfo
+	@mkdir -p $(BUILD)/initramfs-root/usr/share/desktopos/assets $(BUILD)/initramfs-root/usr/share/zoneinfo $(BUILD)/initramfs-root/usr/share/desktopos/apps
 	cp -a initramfs/. $(BUILD)/initramfs-root/
 	cp -a $(ASSET_STAGE)/. $(BUILD)/initramfs-root/usr/share/desktopos/assets/
 	cp -a $(TZDATA_STAGE)/. $(BUILD)/initramfs-root/usr/share/zoneinfo/
+	$(PYTHON) scripts/validate_app_manifest.py userspace/apps/manifest.json --copy-to $(BUILD)/initramfs-root/usr/share/desktopos/apps/manifest.json
+ifeq ($(strip $(USER_APP_ELFS)),)
+	@true
+else
+	@mkdir -p $(BUILD)/initramfs-root/usr/bin
+	@for app in $(USER_APP_NAMES); do cp $(BUILD)/userspace/$$app.elf $(BUILD)/initramfs-root/usr/bin/$$app.elf; done
+endif
+ifeq ($(USER_TEST),1)
+	@mkdir -p $(BUILD)/initramfs-root/usr/bin
+	cp $(BUILD)/userspace/ring3-test.elf $(BUILD)/initramfs-root/usr/bin/ring3-test.elf
+endif
 	cd $(BUILD)/initramfs-root && find . -print0 | LC_ALL=C sort -z | cpio --null -o --format=newc > ../initramfs.cpio
 
 $(ASSET_STAMP): scripts/pack_assets.py $(shell find third_party/AssetForge/assetforge -type f -print 2>/dev/null | sort)
@@ -78,7 +117,7 @@ $(TZDATA_STAMP): scripts/prepare_tzdata.py third_party/tzdata/SHA256SUMS third_p
 
 assets: $(ASSET_STAMP) $(TZDATA_STAMP)
 
-$(BUILD)/initramfs.cpio: $(ASSET_STAMP) $(TZDATA_STAMP)
+$(BUILD)/initramfs.cpio: $(ASSET_STAMP) $(TZDATA_STAMP) userspace/apps/manifest.json scripts/validate_app_manifest.py $(USER_TEST_DEP) $(USER_APP_ELFS)
 
 $(BUILD)/desktopos.iso: $(BUILD)/desktopos.elf $(BUILD)/initramfs.cpio limine.conf
 	rm -rf $(ISO_ROOT)
@@ -107,6 +146,9 @@ debug: $(BUILD)/desktopos.iso
 	qemu-system-x86_64 -M q35 -m 512M -cdrom $< -serial stdio -S -s
 bochs: $(BUILD)/desktopos.iso
 	$(BOCHS) -q -f .bochsrc -debugger
+user-smoke:
+	$(MAKE) BUILD=$(BUILD)/user-test USER_TEST=1 iso
+	DESKTOPOS_BUILD_DIR=$(BUILD)/user-test $(PYTHON) scripts/user_smoke.py
 test:
 	cmake -S . -B $(HOST_BUILD) -G Ninja -DCMAKE_BUILD_TYPE=Debug
 	cmake --build $(HOST_BUILD)
@@ -114,17 +156,20 @@ test:
 	PYTHONPATH=third_party/AssetForge $(PYTHON) -m unittest discover -s third_party/AssetForge/tests -v
 	$(PYTHON) -m unittest discover -s tests/python -v
 format-check:
-	@find kernel arch mm graphics drivers fs desktop include tests -type f \( -name '*.c' -o -name '*.h' -o -name '*.cpp' \) -print0 | xargs -0 $(CLANG_FORMAT) --dry-run --Werror
+	@find kernel arch mm graphics drivers fs gui apps desktop include tests -type f \( -name '*.c' -o -name '*.h' -o -name '*.cpp' \) -print0 | xargs -0 $(CLANG_FORMAT) --dry-run --Werror
 lint:
-	cppcheck --enable=warning,performance,portability --error-exitcode=1 --inline-suppr -I include kernel arch mm graphics drivers fs desktop include
-	clang-tidy kernel/string.c fs/vfs.c -- -std=gnu17 -Iinclude -Ifs
+	cppcheck --enable=warning,performance,portability --error-exitcode=1 --inline-suppr -I include kernel arch mm graphics drivers fs gui apps desktop include
+	clang-tidy kernel/string.c fs/vfs.c apps/manifest.c kernel/process.c -- -std=gnu17 -Iinclude -Ifs
 	@for f in scripts/*.sh; do if [ -f "$$f" ]; then shellcheck "$$f" && shfmt -d "$$f"; fi; done
 analyze: $(VERSION_HEADER)
 	@set -e; for f in $(KERNEL_C); do $(CC) $(CPPFLAGS) $(CFLAGS_COMMON) -fanalyzer -fsyntax-only $$f; done
 check: version-check format-check lint analyze test assets iso
 	$(PYTHON) scripts/smoke.py
 	$(PYTHON) scripts/input_smoke.py
-	$(PYTHON) scripts/desktop_visual.py
+	$(MAKE) user-smoke
+	$(MAKE) BUILD=$(BUILD)/visual VISUAL_TEST=1 iso
+	DESKTOPOS_BUILD_DIR=$(BUILD)/visual DESKTOPOS_SCREENSHOT_OUTPUT=$(BUILD)/visual-captures $(PYTHON) scripts/desktop_visual.py
+	DESKTOPOS_BUILD_DIR=$(BUILD)/visual DESKTOPOS_TEST_RESOLUTION=1280x800 DESKTOPOS_SCREENSHOT_OUTPUT=$(BUILD)/visual-captures-1280 $(PYTHON) scripts/desktop_visual.py
 	$(PYTHON) scripts/gui_perf.py
 	@if [ "$(SKIP_BOCHS)" != "1" ]; then BOCHS=$(BOCHS) $(PYTHON) scripts/bochs_smoke.py; fi
 precommit:

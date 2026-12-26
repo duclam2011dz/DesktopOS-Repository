@@ -1,13 +1,16 @@
 #include "../fs/vfs.h"
+#include <kernel/apps.h>
 #include <kernel/config.h>
 #include <kernel/desktop.h>
 #include <kernel/graphics.h>
 #include <kernel/input.h>
 #include <kernel/log.h>
 #include <kernel/memory.h>
+#include <kernel/process.h>
 #include <kernel/scheduler.h>
 #include <kernel/string.h>
 #include <kernel/symbols.h>
+#include <kernel/syscall.h>
 #include <kernel/types.h>
 #include <limine.h>
 extern volatile struct limine_framebuffer_request framebuffer_request;
@@ -26,6 +29,50 @@ extern void input_init(void);
 extern void pci_init(void);
 extern void desktop_init(void);
 extern volatile struct limine_module_request initramfs_request;
+#ifdef DESKTOPOS_USER_TEST
+static const app_manifest_entry_t test_app = {
+    .id = "about",
+    .executable = "/usr/bin/ring3-test.elf",
+    .capabilities =
+        APP_CAP_GUI | APP_CAP_EVENTS | APP_CAP_LOG_WRITE | APP_CAP_PROCESS_EXIT | APP_CAP_VFS_READ,
+};
+static const app_manifest_entry_t no_vfs_test_app = {
+    .id = "ring3-vfs-denied",
+    .executable = "/usr/bin/ring3-test.elf",
+    .capabilities = APP_CAP_LOG_WRITE | APP_CAP_PROCESS_EXIT,
+};
+
+static void user_process_reuse_test(void *unused) {
+    (void)unused;
+    if (!app_launch_entry(&no_vfs_test_app, 0))
+        panic("failed to launch restricted VFS test ELF");
+    while (process_count())
+        scheduler_yield();
+    for (unsigned iteration = 0; iteration < 24; iteration++) {
+        while (process_count())
+            scheduler_yield();
+        if (!app_launch_entry(&test_app, 0))
+            panic("user process/thread slot reuse failed");
+    }
+    while (process_count())
+        scheduler_yield();
+    log_write(LOG_INFO, "USER_PROCESS_REUSE_OK");
+    const app_registry_t *registry = app_registry_get();
+    const app_manifest_entry_t *about = app_registry_find(registry, "about");
+    if (!about || !app_launch_entry(about, 0))
+        panic("manifest About ELF failed to launch");
+    size_t about_slot = 0;
+    while (about_slot < registry->count && &registry->entries[about_slot] != about)
+        about_slot++;
+    const desktopos_event_t closed = {DESKTOPOS_EVENT_WINDOW_CLOSED, 0, 0, 0, 0};
+    if (about_slot >= APP_MANIFEST_MAX_APPS || !process_event_push((uint8_t)about_slot, &closed))
+        panic("manifest About close event delivery failed");
+    while (process_count())
+        scheduler_yield();
+    log_write(LOG_INFO, "USERSPACE_ABOUT_LIFECYCLE_OK");
+}
+#endif
+
 void kernel_main(void) {
     log_init();
     klogf(LOG_INFO, "DesktopOS %s booting", DESKTOPOS_VERSION);
@@ -37,6 +84,7 @@ void kernel_main(void) {
     pic_init();
     pmm_init();
     vmm_init();
+    process_init();
     lapic_init();
     ioapic_init();
     heap_init();
@@ -61,6 +109,14 @@ void kernel_main(void) {
     scheduler_init();
     if (!thread_create(desktop_task, 0))
         panic("failed to create desktop thread");
+    syscall_init();
+#ifdef DESKTOPOS_USER_TEST
+    if (!app_launch_entry(&test_app, 0))
+        panic("failed to launch ring-3 syscall test ELF");
+    if (!thread_create(user_process_reuse_test, 0))
+        panic("failed to create user process reuse test thread");
+    log_write(LOG_INFO, "USERSPACE_TEST_ELF_LOADED");
+#endif
     klogf(LOG_INFO, "DesktopOS %s initialized; interrupts enabled", DESKTOPOS_VERSION);
     __asm__ volatile("sti");
     for (;;)

@@ -21,6 +21,7 @@ _start:
 .align 16
 boot_stack:
     .skip 65536
+.global boot_stack_top
 boot_stack_top:
 
 .section .note.GNU-stack,"",@progbits

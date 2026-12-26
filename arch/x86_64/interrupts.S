@@ -71,6 +71,11 @@ ISR_NOERR 48
 .global isr_common
 isr_common:
     cld
+    testb $3, 24(%rsp)
+    jz isr_common_swapped
+    swapgs
+.global isr_common_swapped
+isr_common_swapped:
     pushq %rax
     pushq %rbx
     pushq %rcx
@@ -105,6 +110,17 @@ isr_common:
     popq %rcx
     popq %rbx
     popq %rax
+    cmpq $128,(%rsp)
+    je .Lsysret_user
     addq $16, %rsp
+    testb $3, 8(%rsp)
+    jz .Liret
+    swapgs
+.Liret:
     iretq
+.Lsysret_user:
+    addq $16, %rsp
+    swapgs
+    movq 24(%rsp),%rsp
+    sysretq
 .section .note.GNU-stack,"",@progbits

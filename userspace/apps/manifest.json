@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "apps": [
+    {
+      "id": "explorer",
+      "name": "File Explorer",
+      "executable": "/usr/bin/explorer.elf",
+      "icon": "/usr/share/desktopos/assets/graphics/icon-explorer.rgba",
+      "category": "system",
+      "capabilities": ["gui", "events", "vfs.read", "apps.list"],
+      "autostart": false
+    },
+    {
+      "id": "terminal",
+      "name": "Terminal",
+      "executable": "/usr/bin/terminal.elf",
+      "icon": "/usr/share/desktopos/assets/graphics/icon-terminal.rgba",
+      "category": "utilities",
+      "capabilities": ["gui", "events", "vfs.read", "system.info", "clock.read", "process.exit"],
+      "autostart": false
+    },
+    {
+      "id": "settings",
+      "name": "Settings",
+      "executable": "/usr/bin/settings.elf",
+      "icon": "/usr/share/desktopos/assets/graphics/icon-settings.rgba",
+      "category": "system",
+      "capabilities": ["gui", "events", "clock.read", "settings.theme", "settings.timezone"],
+      "autostart": false
+    },
+    {
+      "id": "about",
+      "name": "About DesktopOS",
+      "executable": "/usr/bin/about.elf",
+      "icon": "/usr/share/desktopos/assets/graphics/icon-about.rgba",
+      "category": "system",
+      "capabilities": ["gui", "events", "system.info", "process.exit", "log.write"],
+      "autostart": true
+    },
+    {
+      "id": "system-info",
+      "name": "System Information",
+      "executable": "/usr/bin/system-info.elf",
+      "icon": "/usr/share/desktopos/assets/graphics/icon-system-info.rgba",
+      "category": "system",
+      "capabilities": ["gui", "events", "system.info", "clock.read"],
+      "autostart": false
+    }
+  ],
+  "start_menu": [
+    { "id": "my-files", "label": "MY FILES", "app_id": "explorer" },
+    { "id": "settings", "label": "SETTINGS", "app_id": "settings" },
+    { "id": "system-info", "label": "SYSTEM INFO", "app_id": "system-info" },
+    { "id": "time-zone", "label": "TIME ZONE", "app_id": "settings" }
+  ]
+}
