@@ -1,8 +1,8 @@
 # DesktopOS release and validation report
 
-## v0.4.0 release candidate — local validation passed; versioned source CI pending
+## v0.4.0 — published; local and exact-source CI passed
 
-`VERSION` is prepared as `0.4.0`. No `v0.4.0` tag or release exists yet. The versioned candidate now passes local `make check`; its exact pushed source must pass Actions before the tag is created. Four legacy app bodies remain kernel-rendered as part of this compatibility milestone.
+`VERSION` is `0.4.0`. Annotated tag `v0.4.0` points to `01f3ee98a0c2366dfc64439dbc3f2ac3078c664b`. The [public release](https://github.com/duclam2011dz/DesktopOS-Repository/releases/tag/v0.4.0) contains `DesktopOS-v0.4.0.iso` and `SHA256SUMS`; the downloaded ISO passed the published checksum, SHA-256 `6f3fc38a73394d0ce5873342ee72a28ecb51cf34e429a24b8f1d7e12170b1f10`. Main-branch Actions [run #20](https://github.com/duclam2011dz/DesktopOS-Repository/actions/runs/51971312341) and tag Actions [run #21](https://github.com/duclam2011dz/DesktopOS-Repository/actions/runs/51973346626) both passed the exact release source. Four legacy app bodies remain kernel-rendered as part of this compatibility milestone.
 
 ### Implemented
 
@@ -18,7 +18,7 @@ On 2026-12-26, `make check` passed for the versioned candidate: formatting, cppc
 
 ### GitHub Actions evidence
 
-Actions run [#18](https://github.com/duclam2011dz/DesktopOS-Repository/actions/runs/51963953125) passed the `quality` job for commit `44933abb4d7cfa2dfcd6e8ee1d9fec16a9d924c1`. Run [#19](https://github.com/duclam2011dz/DesktopOS-Repository/actions/runs/51965699413) passed for commit `3361a4d13bf50bf308073c9310491db97e706e21`. Both ran the required `SKIP_BOCHS=1 make check` workflow path. Local `make check` additionally passed Bochs. The release candidate commit with `VERSION=0.4.0` still needs its own exact-source CI run before tagging.
+Actions run [#18](https://github.com/duclam2011dz/DesktopOS-Repository/actions/runs/51963953125) passed for commit `44933abb4d7cfa2dfcd6e8ee1d9fec16a9d924c1`; run [#19](https://github.com/duclam2011dz/DesktopOS-Repository/actions/runs/51965699413) passed for `3361a4d13bf50bf308073c9310491db97e706e21`. Main-branch run [#20](https://github.com/duclam2011dz/DesktopOS-Repository/actions/runs/51971312341) and tag run [#21](https://github.com/duclam2011dz/DesktopOS-Repository/actions/runs/51973346626) passed for the v0.4.0 source `01f3ee98a0c2366dfc64439dbc3f2ac3078c664b`; run #21 also published the release artifacts after quality succeeded. All ran the required `SKIP_BOCHS=1 make check` workflow path. Local `make check` additionally passed Bochs.
 
 ### Implemented groundwork
 
